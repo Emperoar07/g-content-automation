@@ -1,0 +1,100 @@
+{
+  "id": "GrassErrors00001",
+  "name": "Grass | Error alerts",
+  "active": false,
+  "nodes": [
+    {
+      "id": "b6200407-e113-4ba2-8a37-11515ea1353e",
+      "name": "Automatic failures",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -80,
+        -260
+      ],
+      "parameters": {
+        "width": 700,
+        "height": 180,
+        "color": 3,
+        "content": "## Automatic failures\nSet this workflow in the main workflow settings after import. Telegram receives a short diagnostic and an execution link. Check trigger errors in Executions."
+      }
+    },
+    {
+      "id": "12ff5dbb-cd6a-4aba-8d0a-510d3afc249e",
+      "name": "Workflow failed",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "183430ae-cdf0-43c0-8176-ab4616902d0d",
+      "name": "Format incident",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const { workflow, execution, trigger } = $input.first().json;\nconst error = execution?.error ?? trigger?.error;\nconst text = [\n  'Failed: ' + (workflow?.name ?? 'Unknown workflow'),\n  'Node: ' + (execution?.lastNodeExecuted ?? error?.node?.name ?? 'Trigger'),\n  'Error: ' + (error?.message ?? error?.cause?.message ?? 'See execution history'),\n  execution?.url ?? 'Open Executions in n8n'\n].map(s => String(s).slice(0, 600)).join('\\n')\n  .replace(/https?:\\/\\/[^\\s]*\\/(?:api\\/)?webhooks?\\/\\S+/gi, '[webhook removed]')\n  .replace(/(?:bot)?\\d{6,}:[\\w-]{20,}|(?:sk-|Bearer\\s+)[\\w.-]+/gi, '[redacted]')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn [{ json: { text } }];"
+      }
+    },
+    {
+      "id": "d62eb45d-0f7e-4a26-834e-b2e526543570",
+      "name": "Alert reviewer",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $vars.TELEGRAM_CHAT_ID }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Workflow failed": {
+      "main": [
+        [
+          {
+            "node": "Format incident",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format incident": {
+      "main": [
+        [
+          {
+            "node": "Alert reviewer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataErrorExecution": "all",
+    "timezone": "UTC"
+  },
+  "pinData": {},
+  "tags": []
+}
