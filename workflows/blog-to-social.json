@@ -786,13 +786,27 @@
       }
     },
     {
+      "id": "a43fed14-ca15-4c10-8d76-ff483ee86451",
+      "name": "Restore review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5240,
+        -220
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: $('Read decision').last(0, -1).json }];"
+      }
+    },
+    {
       "id": "3be4537f-a15f-4c18-8b7e-1242384e1ae9",
       "name": "Approved?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.4,
       "position": [
         5240,
-        0
+        40
       ],
       "parameters": {
         "conditions": {
@@ -805,7 +819,7 @@
           "conditions": [
             {
               "id": "fbe5c0d1-d940-4bca-8603-e65d9dce1777",
-              "leftValue": "={{ $('Read decision').last(0, -1).json.decision === 'approved' }}",
+              "leftValue": "={{ $json.decision === 'approved' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -843,7 +857,7 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ content: $('Read decision').last(0, -1).json.drafts.discord_announcement, allowed_mentions: { parse: [] } }) }}",
+        "jsonBody": "={{ JSON.stringify({ content: $json.drafts.discord_announcement, allowed_mentions: { parse: [] } }) }}",
         "options": {
           "timeout": 30000,
           "redirect": {
@@ -924,7 +938,7 @@
           "conditions": [
             {
               "id": "1aec82d5-35af-489b-89d5-e9aaa01950c1",
-              "leftValue": "={{ $('Read decision').last(0, -1).json.decision === 'rejected' }}",
+              "leftValue": "={{ $json.decision === 'rejected' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -1386,6 +1400,17 @@
             "index": 0
           }
         ],
+        [
+          {
+            "node": "Restore review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Restore review": {
+      "main": [
         [
           {
             "node": "Approved?",

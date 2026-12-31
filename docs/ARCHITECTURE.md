@@ -59,6 +59,8 @@ The repair input includes `previous_drafts`. That field sets `llm_retries` to on
 
 **Approve or reject** uses Telegram's **Send and Wait for Response** with both buttons. n8n suspends the execution. Only `data.approved === true` publishes. Boolean false means rejected. Missing or unrecognized approval values take the expired path. The built-in two-button response normally supplies no free text. A supplied `data.reason` is retained, otherwise the reason cell is blank.
 
+When the second lookup finds no match, Sheets returns an empty item. **Restore review** puts the decision and approved copy back on that item so the next two branches can read the decision directly.
+
 On approval the webhook requests a Discord message response with `wait=true` and disables allowed mentions. Only after a successful request do two `ready` rows go to **Publish Queue**. The X content cell is a JSON array so post boundaries survive export. LinkedIn is plain text. Raw Sheet writes keep model content from becoming a spreadsheet formula. A human or an authorized scheduler owns final publication. Direct X publishing requires paid API access.
 
 **One run row** runs once for all input items, so two queued channels produce one log entry. Rejected items go through **Rejected** first. Expiry goes straight to the log. Timestamps are UTC.
@@ -79,6 +81,8 @@ Discord and Sheets cannot commit atomically. If an approved run fails, open **Ex
 ## Compatibility and verification
 
 The reference install used n8n **2.50.23**, base nodes **2.50.20** and LangChain nodes **2.50.21**. Both files imported via `n8n import:workflow --separate --input=workflows/` in an isolated local instance. The n8n Workflow SDK validated both against those packages' node schemas. The HTML node extracted the [sample](../samples/input-article.md) from live Grass HTML. Local tests simulate response data. Credentialed Cloud delivery remains a live acceptance step.
+
+A local n8n rehearsal used a temporary copy with simulated external services and four input items. It exercised the real loop, HTML extraction, checks and decision branches. One approval reached the simulated Discord step and produced two queue rows. One rejection produced a rejection row. One timeout produced only a log entry. A duplicate skipped drafting. The three completed decisions each produced one log row.
 
 | Node group | Exported type versions |
 | --- | --- |

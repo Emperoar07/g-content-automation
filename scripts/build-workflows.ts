@@ -172,19 +172,22 @@ function main() {
   sheet('Recheck after wait', 'Run Log', 4800, 0, '={{ $json.article_url }}');
   test('Handled during wait?', 5020, 0, '!!$json.article_url');
   path('Read decision', 'Recheck after wait', 'Handled during wait?', loop);
-  test('Approved?', 5240, 0, "$('Read decision').last(0, -1).json.decision === 'approved'");
-  connect('Handled during wait?', 'Approved?', 1);
+  // A Sheets miss emits an empty item. Restore the reviewed payload for the IFs and webhook.
+  js('Restore review', 5240, -220, "return [{ json: $('Read decision').last(0, -1).json }];");
+  connect('Handled during wait?', 'Restore review', 1);
+  test('Approved?', 5240, 40, "$json.decision === 'approved'");
+  connect('Restore review', 'Approved?');
   add('Post to Discord', 'httpRequest', 5460, -240, {
     method: 'POST', url: '={{ $vars.DISCORD_WEBHOOK_URL }}',
     sendQuery: true, queryParameters: { parameters: [{ name: 'wait', value: 'true' }] },
     sendBody: true, contentType: 'json', specifyBody: 'json',
-    jsonBody: `={{ JSON.stringify({ content: $('Read decision').last(0, -1).json.drafts.discord_announcement, allowed_mentions: { parse: [] } }) }}`,
+    jsonBody: `={{ JSON.stringify({ content: $json.drafts.discord_announcement, allowed_mentions: { parse: [] } }) }}`,
     options: { timeout: 30000, redirect: { redirect: { followRedirects: false } } },
   });
   js('Two queue rows', 5680, -240, code.queue);
   sheet('Append Publish Queue', 'Publish Queue', 5900, -240);
   path('Approved?', 'Post to Discord', 'Two queue rows', 'Append Publish Queue', 'One run row');
-  test('Rejected?', 5460, 200, "$('Read decision').last(0, -1).json.decision === 'rejected'");
+  test('Rejected?', 5460, 200, "$json.decision === 'rejected'");
   connect('Approved?', 'Rejected?', 1);
   js('Rejection row', 5680, 160, `const { article_url, reason } = $('Read decision').last(0, -1).json;
 return [{ json: { date: new Date().toISOString(), article_url, reason } }];`);

@@ -20,10 +20,10 @@ function run(name: string, data: unknown, refs: Record<string, unknown> = {}) {
   const prior = (key: string) => ({ last: () => ({ json: refs[key] }) });
   return execute({ first: () => ({ json: data }) }, prior, { LLM_PROVIDER: 'openai' }, { id: 42 }, 0);
 }
-function condition(name: string, data: unknown, decision?: unknown) {
+function condition(name: string, data: unknown) {
   const group = node(name).parameters.conditions as { conditions: { leftValue: string }[] };
   const expr = group.conditions[0].leftValue.slice(3,-2);
-  return new Function('$json', '$', 'return ' + expr)(data, () => ({ last: () => ({ json: decision }) }));
+  return new Function('$json', 'return ' + expr)(data);
 }
 it('deduplicates by canonical URL and bounds the text', () => {
   const clean = run('Clean article', { headline: ' Title ', canonical: '/post/#section',
@@ -70,9 +70,11 @@ it.each([[true, 'approved'], [false, 'rejected'], [undefined, 'expired'], ['true
     const response = approved === undefined ? { message: 'waiting' } : { data: { approved, reason: 'Check wording' } };
     const result = run('Read decision', response, { 'Clean article': start, 'Quality check': review })[0].json;
     expect(result.decision).toBe(expected);
-    expect(condition('Approved?', {}, result)).toBe(expected === 'approved');
-    expect(condition('Rejected?', {}, result)).toBe(expected === 'rejected');
     const refs = { 'Read decision': result };
+    const restored = run('Restore review', {}, refs)[0].json;
+    expect(condition('Approved?', restored)).toBe(expected === 'approved');
+    expect(condition('Rejected?', restored)).toBe(expected === 'rejected');
+    expect(restored.drafts.discord_announcement).toBe(drafts.discord_announcement);
     if (expected === 'approved') {
       const rows = run('Two queue rows', {}, refs);
       expect(rows).toHaveLength(2);
