@@ -1,0 +1,13 @@
+{
+  "x_thread": [
+    "What happens when an AI agent asks for a page that only renders after JavaScript runs?",
+    "Grass built the Contents API to retrieve public pages. Give it a URL and choose HTML, Markdown or plain text for the response.",
+    "For a straightforward page, Grass starts with a lightweight request. On more complex sites, it can run a browser to render the page.",
+    "One way to test that approach is to ask several providers for the same pages with fresh requests. Grass did that across 100 public web destinations on October 1, 2026.",
+    "Grass retrieved content from 97% of URLs in that benchmark. For a fair latency comparison, the team measured the 50 URLs all four providers retrieved.",
+    "See how Grass tested retrieval and how to request access to the Contents API. https://www.grass.io/learn/introducing-the-grass-contents-api/"
+  ],
+  "discord_announcement": "Introducing the Grass Contents API\n- Turn a public URL into HTML, Markdown or plain text.\n- Request fresh content or choose a geographic location for a request.\n- Read the benchmark methodology and find out how to apply for access.\nhttps://www.grass.io/learn/introducing-the-grass-contents-api/",
+  "linkedin_post": "How would you compare the speed of four web retrieval tools if each could reach a different set of pages?\n\nThat question came up when Grass tested the Contents API across 100 public web destinations. The API gives developers a way to retrieve a public page in HTML, Markdown or plain text. It can also run JavaScript when a page needs a browser to render its content.\n\nIn the October 1 benchmark, Grass retrieved content from 97% of the URLs. To compare speed, the team narrowed the sample to the 50 URLs all four providers retrieved. Grass recorded a median client latency of 2.08 seconds on that subset.\n\nFor teams building AI agents, it helps to ask two questions together. How often can the agent get the page it needs? How long does that take on comparable pages?\n\nhttps://www.grass.io/learn/introducing-the-grass-contents-api/",
+  "summary_for_reviewer": "Grass introduced an API for retrieving public web content. The drafts use the benchmark to explain why coverage matters when comparing speed."
+}
