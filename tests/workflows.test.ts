@@ -16,15 +16,54 @@ const node = (name: string) => [...main.nodes, ...errors.nodes].find(n => n.name
 // Exercise the checked-in JS with the small subset of the n8n context it consumes.
 function run(name: string, data: unknown, refs: Record<string, unknown> = {}) {
   const source = String(node(name).parameters.jsCode);
-  const execute = new Function('$input', '$', '$vars', '$execution', '$runIndex', source);
-  const prior = (key: string) => ({ last: () => ({ json: refs[key] }) });
-  return execute({ first: () => ({ json: data }) }, prior, { LLM_PROVIDER: 'openai' }, { id: 42 }, 0);
+  const execute = new Function('$input', '$', '$execution', '$runIndex', source);
+  const prior = (key: string) => ({ first: () => ({ json: refs[key] }), last: () => ({ json: refs[key] }) });
+  return execute({ first: () => ({ json: data }) }, prior, { id: 42 }, 0);
 }
-function condition(name: string, data: unknown) {
+function condition(name: string, data: unknown, refs: Record<string, unknown> = {}) {
   const group = node(name).parameters.conditions as { conditions: { leftValue: string }[] };
   const expr = group.conditions[0].leftValue.slice(3,-2);
-  return new Function('$json', 'return ' + expr)(data);
+  return new Function('$json', '$', 'return ' + expr)(data, (key: string) =>
+    ({ first: () => ({ json: refs[key] }), isExecuted: key in refs }));
 }
+const config = { LLM_PROVIDER: 'openai', TELEGRAM_CHAT_ID: '12345', SHEET_ID: 'test-sheet' };
+it('keeps the incoming link and shares one Config across all intake paths', () => {
+  expect([...main.nodes, ...errors.nodes].filter(n => n.name === 'Config')).toHaveLength(1);
+  expect(node('Config').parameters.includeOtherFields).toBe(true);
+  for (const source of ['Paste article URL', 'Grass Learn hourly', 'Alert settings request']) {
+    expect(main.connections[source].main[0][0].node).toBe('Config');
+  }
+  expect(condition('Only need chat ID?', config)).toBe(false);
+  expect(run('Start article', { ...config, link: url })[0].json.url).toBe(url);
+  for (const key of Object.keys(config)) {
+    expect(() => run('Start article', { ...config, link: url, [key]: '' })).toThrow(key);
+  }
+});
+it('keeps all Sheet and Telegram destinations tied to the shared settings', () => {
+  for (const n of main.nodes.filter(n => n.type.endsWith('.googleSheets'))) {
+    expect(n.parameters.documentId).toMatchObject({ value: "={{ $('Config').first().json.SHEET_ID }}" });
+  }
+  for (const n of main.nodes.filter(n => n.type.endsWith('.telegram'))) {
+    expect(n.parameters.chatId).toBe("={{ $('Config').first().json.TELEGRAM_CHAT_ID }}");
+  }
+  expect(node('Get alert destination').parameters.workflowId).toMatchObject({ value: '={{ $json.workflow.id }}' });
+  expect(node('Alert reviewer').parameters.chatId).toBe('={{ $json.TELEGRAM_CHAT_ID }}');
+});
+it.each(['openai', 'anthropic'])('selects %s without sending settings to the model', provider => {
+  const refs = { Config: { ...config, LLM_PROVIDER: provider }, 'Clean article': start };
+  const input = run('Draft input', {}, refs)[0].json;
+  expect(input).toEqual({ article });
+  expect(condition('Use OpenAI?', input, refs)).toBe(provider === 'openai');
+});
+it('uses the native Discord webhook and neutralizes mentions before review', () => {
+  const discord = node('Post to Discord');
+  expect(discord.type).toBe('n8n-nodes-base.discord');
+  expect(discord.parameters).toEqual({ authentication: 'webhook', operation: 'sendLegacy',
+    content: '={{ $json.drafts.discord_announcement }}', options: { wait: true } });
+  const data = { ...drafts, discord_announcement: '@everyone @here <@123> <@!123> <@&456>' };
+  const result = run('Quality check', data, { 'Draft input': { article } })[0].json;
+  expect(result.drafts.discord_announcement).not.toContain('@');
+});
 it('deduplicates by canonical URL and bounds the text', () => {
   const clean = run('Clean article', { headline: ' Title ', canonical: '/post/#section',
     grassBody: 'a'.repeat(20000), grassDate: 'Published October 8, 2026' }, { 'Start article': { url } })[0].json;
@@ -86,10 +125,27 @@ it.each([[true, 'approved'], [false, 'rejected'], [undefined, 'expired'], ['true
     expect(logs).toHaveLength(1);
     expect(logs[0].json).toMatchObject({ decision: expected, article_url: url, llm_retries: 0 });
   });
-it('formats an execution error for Telegram', () => {
-  const text = run('Format incident', { workflow: { name: 'Test' },
-    execution: { lastNodeExecuted: 'Fetch', url: 'local/1', error: { message: '<timeout>' } } })[0].json.text;
-  expect(text).toContain('Test\nNode: Fetch\nError: &lt;timeout&gt;\nlocal/1');
+it('returns only the chat ID to the separate handler and formats an execution error', () => {
+  const failure = { workflow: { name: 'Test', id: main.id },
+    execution: { lastNodeExecuted: 'Fetch', url: 'local/1', error: { message: '<timeout>' } } };
+  expect(condition('Only need chat ID?', config, { 'Alert settings request': failure })).toBe(true);
+  expect(main.connections['Only need chat ID?'].main[0][0].node).toBe('Return chat ID');
+  expect(main.connections['Return chat ID']).toBeUndefined();
+  const dest = run('Return chat ID', { ...failure, ...config })[0].json;
+  expect(dest).toEqual({ TELEGRAM_CHAT_ID: config.TELEGRAM_CHAT_ID });
+  const alert = run('Format incident', dest, { 'Workflow failed': failure })[0].json;
+  expect(alert.text).toContain('Test\nNode: Fetch\nError: &lt;timeout&gt;\nlocal/1');
+  expect(alert.TELEGRAM_CHAT_ID).toBe(config.TELEGRAM_CHAT_ID);
+});
+it('rejects project variables, extra settings and a webhook in the export', () => {
+  expect(() => scan('={{ $' + 'vars.SHEET_ID }}')).toThrow(/Config/);
+  const changed = structuredClone(main);
+  const fields = changed.nodes.find(n => n.name === 'Config')!.parameters.assignments as { assignments: unknown[] };
+  fields.assignments.push({ name: 'DISCORD_WEBHOOK_URL', value: '' });
+  expect(() => validate(changed, workflows['blog-to-social'])).toThrow(/Config/);
+  const unsafe = structuredClone(main);
+  unsafe.nodes.find(n => n.name === 'Post to Discord')!.parameters.url = 'inline';
+  expect(() => validate(unsafe, workflows['blog-to-social'])).toThrow(/Webhook/);
 });
 it('rejects broken edges and suspicious values', () => {
   const broken = structuredClone(main);

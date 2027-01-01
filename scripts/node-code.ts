@@ -1,7 +1,11 @@
 // JavaScript for n8n's run-once-for-all-items sandbox. Each loop handles one article.
 // Explicit latest-run references also work after a wait, when item links may be lost.
 export const start = String.raw`
-const url = String($input.first().json.link ?? '').trim().split('#')[0];
+const { link, LLM_PROVIDER, TELEGRAM_CHAT_ID, SHEET_ID } = $input.first().json;
+if (!['openai', 'anthropic'].includes(LLM_PROVIDER)) throw new Error('Set LLM_PROVIDER in Config to openai or anthropic');
+if (!/^-?\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_CHAT_ID in Config');
+if (!SHEET_ID || !/^[\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');
+const url = String(link ?? '').trim().split('#')[0];
 if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s\\]*)?$/i.test(url)) {
   throw new Error('Use the final HTTPS article URL with a public hostname');
 }
@@ -26,8 +30,6 @@ return [{ json: {
 } }];`;
 
 export const prepare = String.raw`
-const provider = $vars.LLM_PROVIDER;
-if (!['openai', 'anthropic'].includes(provider)) throw new Error('Set LLM_PROVIDER to openai or anthropic');
 const previous = $input.first().json;
 const article = $('Clean article').last(0, -1).json.article;
 const request = { article };
@@ -40,7 +42,9 @@ return [{ json: request }];`;
 export const check = String.raw`
 const request = $('Draft input').last(0, -1).json;
 const result = $input.first().json;
-const drafts = result.output ?? result;
+const drafts = { ...(result.output ?? result) };
+// Discord's webhook node has no allowed_mentions field. Make mentions inert before review.
+drafts.discord_announcement = drafts.discord_announcement.replace(/@(?=everyone|here|[!&]?\d+>)/gi, '＠');
 const review = qualityCheck(drafts, request.article.url);
 const llm_retries = request.previous_drafts ? 1 : 0;
 return [{ json: { drafts, ...review, llm_retries,
@@ -106,7 +110,8 @@ return [{ json: { article_url, started_at, finished_at, duration_seconds,
   quality_passed_first_try, llm_retries, decision } }];`;
 
 export const failure = String.raw`
-const { workflow, execution, trigger } = $input.first().json;
+const { workflow, execution, trigger } = $('Workflow failed').first().json;
+const { TELEGRAM_CHAT_ID } = $input.first().json;
 const error = execution?.error ?? trigger?.error;
 const text = [
   'Failed: ' + (workflow?.name ?? 'Unknown workflow'),
@@ -117,4 +122,4 @@ const text = [
   .replace(/https?:\/\/[^\s]*\/(?:api\/)?webhooks?\/\S+/gi, '[webhook removed]')
   .replace(/(?:bot)?\d{6,}:[\w-]{20,}|(?:sk-|Bearer\s+)[\w.-]+/gi, '[redacted]')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-return [{ json: { text } }];`;
+return [{ json: { TELEGRAM_CHAT_ID, text } }];`;

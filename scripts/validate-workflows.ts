@@ -16,10 +16,13 @@ const sensitive = /^(?:credentials|apiKey|accessToken|refreshToken|token|botToke
 
 export function scan(value: unknown, location = 'workflow') {
   const fail = () => { throw new Error('Possible credential or webhook at ' + location); };
-  if (typeof value === 'string' && signatures.some(pattern => pattern.test(value))) fail();
+  if (typeof value === 'string') {
+    if (/\$vars\b/.test(value)) throw new Error('Use Config instead of project variables at ' + location);
+    if (signatures.some(pattern => pattern.test(value))) fail();
+  }
   if (!value || typeof value !== 'object') return;
   for (const [key, child] of Object.entries(value)) {
-    if (sensitive.test(key.replace(/[_-]/g, '')) && child && !/^=\{\{ \$vars\.\w+ \}\}$/.test(String(child))) fail();
+    if (sensitive.test(key.replace(/[_-]/g, '')) && child) fail();
     if (signatures.some(pattern => pattern.test(key))) fail();
     scan(child, location + '.' + key);
   }
@@ -27,6 +30,20 @@ export function scan(value: unknown, location = 'workflow') {
 
 export function validate(flow: Workflow, expected: Workflow) {
   scan(flow);
+  if (expected.id === workflows['blog-to-social'].id) {
+    const config = flow.nodes.find(node => node.name === 'Config');
+    const fields = config?.parameters.assignments as { assignments: { name: string; value: string }[] } | undefined;
+    const settings = fields?.assignments.map(({ name, value }) => [name, value]);
+    if (config?.type !== 'n8n-nodes-base.set' || config.parameters.includeOtherFields !== true ||
+        !isDeepStrictEqual(settings, [['LLM_PROVIDER', 'openai'], ['TELEGRAM_CHAT_ID', ''], ['SHEET_ID', '']])) {
+      throw new Error('Config must preserve input and export only the provider and two empty IDs');
+    }
+    const discord = flow.nodes.find(node => node.name === 'Post to Discord');
+    if (discord?.type !== 'n8n-nodes-base.discord' || discord.parameters.authentication !== 'webhook' ||
+        discord.parameters.operation !== 'sendLegacy' || 'url' in discord.parameters) {
+      throw new Error('Post to Discord needs the native Discord Webhook credential');
+    }
+  }
   const names = new Set(flow.nodes.map(n => n.name));
   const ids = new Set(flow.nodes.map(n => n.id));
   if (!flow.name || names.size !== flow.nodes.length || ids.size !== names.size) throw new Error('Missing name or duplicate nodes');

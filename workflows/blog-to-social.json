@@ -9,14 +9,14 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -100,
+        -560,
         -540
       ],
       "parameters": {
-        "width": 640,
+        "width": 1080,
         "height": 180,
         "color": 4,
-        "content": "## 01 · Intake\nHourly Grass Learn RSS or edit the manual URL. Process one item per review so a decision never covers a batch."
+        "content": "## 01 · Intake\nOpen Config to set the model provider, Telegram chat ID and spreadsheet ID. Keep secrets in Credentials. The error workflow requests only the chat ID. RSS and manual runs review one article at a time."
       }
     },
     {
@@ -25,8 +25,8 @@
       "type": "n8n-nodes-base.rssFeedReadTrigger",
       "typeVersion": 1,
       "position": [
-        0,
-        -120
+        -260,
+        0
       ],
       "parameters": {
         "pollTimes": {
@@ -46,8 +46,8 @@
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
       "position": [
-        0,
-        160
+        -500,
+        220
       ],
       "parameters": {}
     },
@@ -57,8 +57,8 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.5,
       "position": [
-        220,
-        160
+        -260,
+        220
       ],
       "parameters": {
         "assignments": {
@@ -75,13 +75,110 @@
       }
     },
     {
+      "id": "70c5a3eb-3dae-4992-8950-55d227489147",
+      "name": "Alert settings request",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -260,
+        -220
+      ],
+      "parameters": {
+        "inputSource": "passthrough"
+      }
+    },
+    {
+      "id": "bd92e695-e7b0-4463-83da-afbbdf47e250",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "a139fde0-7cd3-44d7-8576-27fb21cfc003",
+              "name": "LLM_PROVIDER",
+              "type": "string",
+              "value": "openai"
+            },
+            {
+              "id": "eaff9cbf-ea01-44c9-8d29-603af614cf91",
+              "name": "TELEGRAM_CHAT_ID",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "id": "986133ac-0865-49b7-8199-d4f8b84e3c88",
+              "name": "SHEET_ID",
+              "type": "string",
+              "value": ""
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      }
+    },
+    {
+      "id": "e0d35e2c-e418-421f-83b0-b58eadba70ac",
+      "name": "Only need chat ID?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "664b021e-8308-4060-8b8d-0ee8fe91e448",
+              "leftValue": "={{ $('Alert settings request').isExecuted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "f4494941-6185-4503-8345-d6140e2a864b",
+      "name": "Return chat ID",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        -220
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{ json: { TELEGRAM_CHAT_ID: $input.first().json.TELEGRAM_CHAT_ID } }];"
+      }
+    },
+    {
       "id": "4292f7bf-35c3-4bec-86a5-2d3b824cb183",
       "name": "One article",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
         440,
-        0
+        40
       ],
       "parameters": {
         "batchSize": 1,
@@ -115,7 +212,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const url = String($input.first().json.link ?? '').trim().split('#')[0];\nif (!/^https:\\/\\/[a-z0-9.-]+\\.[a-z]{2,}(?:\\/[^\\s\\\\]*)?$/i.test(url)) {\n  throw new Error('Use the final HTTPS article URL with a public hostname');\n}\nreturn [{ json: { url, started_at: new Date().toISOString() } }];"
+        "jsCode": "const { link, LLM_PROVIDER, TELEGRAM_CHAT_ID, SHEET_ID } = $input.first().json;\nif (!['openai', 'anthropic'].includes(LLM_PROVIDER)) throw new Error('Set LLM_PROVIDER in Config to openai or anthropic');\nif (!/^-?\\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_CHAT_ID in Config');\nif (!SHEET_ID || !/^[\\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');\nconst url = String(link ?? '').trim().split('#')[0];\nif (!/^https:\\/\\/[a-z0-9.-]+\\.[a-z]{2,}(?:\\/[^\\s\\\\]*)?$/i.test(url)) {\n  throw new Error('Use the final HTTPS article URL with a public hostname');\n}\nreturn [{ json: { url, started_at: new Date().toISOString() } }];"
       }
     },
     {
@@ -255,7 +352,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "={{ $vars.SHEET_ID }}"
+          "value": "={{ $('Config').first().json.SHEET_ID }}"
         },
         "sheetName": {
           "__rl": true,
@@ -338,7 +435,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const provider = $vars.LLM_PROVIDER;\nif (!['openai', 'anthropic'].includes(provider)) throw new Error('Set LLM_PROVIDER to openai or anthropic');\nconst previous = $input.first().json;\nconst article = $('Clean article').last(0, -1).json.article;\nconst request = { article };\nif (previous.passed === false) {\n  request.previous_drafts = previous.drafts;\n  request.issues = previous.issues;\n}\nreturn [{ json: request }];"
+        "jsCode": "const previous = $input.first().json;\nconst article = $('Clean article').last(0, -1).json.article;\nconst request = { article };\nif (previous.passed === false) {\n  request.previous_drafts = previous.drafts;\n  request.issues = previous.issues;\n}\nreturn [{ json: request }];"
       }
     },
     {
@@ -361,7 +458,7 @@
           "conditions": [
             {
               "id": "29008e0c-4cd1-43e0-8d46-a967fac75a74",
-              "leftValue": "={{ $vars.LLM_PROVIDER === 'openai' }}",
+              "leftValue": "={{ $('Config').first().json.LLM_PROVIDER === 'openai' }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -500,7 +597,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "function qualityCheck(drafts        , url        ) {\n  const issues           = [];\n  const { x_thread: thread, discord_announcement: discord, linkedin_post: linkedin } = drafts;\n  const banned = ['revolutionary', 'game-changer', 'game changer', 'to the moon'];\n  const length = (s        ) => Array.from(s).length;\n  const hasLink = (s        ) => !!url && s.split(/\\s+/u).some(word =>\n    word === url || ['.', ',', '!', ')'].some(suffix => word === url + suffix));\n\n  if (thread.length < 5 || thread.length > 7) issues.push('X needs 5–7 posts');\n  thread.forEach((post, i) => {\n    if (!post.trim()) issues.push('X ' + (i + 1) + ' is empty');\n    if (length(post) > 280) issues.push('X ' + (i + 1) + ' exceeds 280 characters');\n  });\n  if (!hasLink(thread.at(-1) ?? '')) issues.push('Last X post needs the exact URL');\n  if (!hasLink(discord)) issues.push('Discord needs the exact URL');\n  if (length(discord) > 1500) issues.push('Discord exceeds 1,500 characters');\n  const lines = discord.split(/\\r?\\n/).map(l => l.trim()).filter(Boolean);\n  if (!lines[0] || /^[-*•]\\s/.test(lines[0]) || lines.length < 4 || lines.length > 5 ||\n      lines.at(-1) !== url || !lines.slice(1, -1).every(line => /^[-*•]\\s+\\S/.test(line))) {\n    issues.push('Discord needs a title, 2–3 bullets and a final link line');\n  }\n  if (!hasLink(linkedin) || !linkedin.trimEnd().endsWith(url)) issues.push('LinkedIn must end with the exact URL');\n  const words = linkedin.match(/\\S+/gu)?.length ?? 0;\n  if (words < 120 || words > 180) issues.push('LinkedIn needs 120–180 words, got ' + words);\n  const summary = drafts.summary_for_reviewer;\n  if ((summary.match(/[.!?]+(?=\\s|$)/g)?.length ?? 0) !== 2 || !/[.!?]$/.test(summary.trim())) {\n    issues.push('Reviewer summary needs two sentences');\n  }\n  for (const [name, content] of Object.entries({ X: thread.join('\\n'), Discord: discord, LinkedIn: linkedin, Summary: summary })) {\n    const copy = content.replace(/https?:\\/\\/\\S+/gi, '').normalize('NFKC')\n      .toLowerCase().replace(/[‐‑‒–—]/g, '-').replace(/\\s+/g, ' ');\n    for (const phrase of banned) {\n      if (new RegExp('\\\\b' + phrase + '\\\\b').test(copy)) issues.push(name + ' contains \"' + phrase + '\"');\n    }\n    if (/\\[[^\\]]*(?:link|url|insert|placeholder|title|here|cta)[^\\]]*\\]|\\{\\{.*?\\}\\}|<(?:link|url)>|\\b(?:tbd|todo|lorem ipsum)\\b/i.test(content)) {\n      issues.push(name + ' contains a placeholder');\n    }\n    if ((copy.match(/#[\\p{L}\\p{N}_]+/gu)?.length ?? 0) > 1) issues.push(name + ' has more than one hashtag');\n    if ((copy.match(/\\p{Extended_Pictographic}/gu)?.length ?? 0) > 1) issues.push(name + ' has multiple emoji');\n  }\n  return { passed: issues.length === 0, issues };\n}\n\nconst request = $('Draft input').last(0, -1).json;\nconst result = $input.first().json;\nconst drafts = result.output ?? result;\nconst review = qualityCheck(drafts, request.article.url);\nconst llm_retries = request.previous_drafts ? 1 : 0;\nreturn [{ json: { drafts, ...review, llm_retries,\n  quality_passed_first_try: llm_retries === 0 && review.passed } }];"
+        "jsCode": "function qualityCheck(drafts        , url        ) {\n  const issues           = [];\n  const { x_thread: thread, discord_announcement: discord, linkedin_post: linkedin } = drafts;\n  const banned = ['revolutionary', 'game-changer', 'game changer', 'to the moon'];\n  const length = (s        ) => Array.from(s).length;\n  const hasLink = (s        ) => !!url && s.split(/\\s+/u).some(word =>\n    word === url || ['.', ',', '!', ')'].some(suffix => word === url + suffix));\n\n  if (thread.length < 5 || thread.length > 7) issues.push('X needs 5–7 posts');\n  thread.forEach((post, i) => {\n    if (!post.trim()) issues.push('X ' + (i + 1) + ' is empty');\n    if (length(post) > 280) issues.push('X ' + (i + 1) + ' exceeds 280 characters');\n  });\n  if (!hasLink(thread.at(-1) ?? '')) issues.push('Last X post needs the exact URL');\n  if (!hasLink(discord)) issues.push('Discord needs the exact URL');\n  if (length(discord) > 1500) issues.push('Discord exceeds 1,500 characters');\n  const lines = discord.split(/\\r?\\n/).map(l => l.trim()).filter(Boolean);\n  if (!lines[0] || /^[-*•]\\s/.test(lines[0]) || lines.length < 4 || lines.length > 5 ||\n      lines.at(-1) !== url || !lines.slice(1, -1).every(line => /^[-*•]\\s+\\S/.test(line))) {\n    issues.push('Discord needs a title, 2–3 bullets and a final link line');\n  }\n  if (!hasLink(linkedin) || !linkedin.trimEnd().endsWith(url)) issues.push('LinkedIn must end with the exact URL');\n  const words = linkedin.match(/\\S+/gu)?.length ?? 0;\n  if (words < 120 || words > 180) issues.push('LinkedIn needs 120–180 words, got ' + words);\n  const summary = drafts.summary_for_reviewer;\n  if ((summary.match(/[.!?]+(?=\\s|$)/g)?.length ?? 0) !== 2 || !/[.!?]$/.test(summary.trim())) {\n    issues.push('Reviewer summary needs two sentences');\n  }\n  for (const [name, content] of Object.entries({ X: thread.join('\\n'), Discord: discord, LinkedIn: linkedin, Summary: summary })) {\n    const copy = content.replace(/https?:\\/\\/\\S+/gi, '').normalize('NFKC')\n      .toLowerCase().replace(/[‐‑‒–—]/g, '-').replace(/\\s+/g, ' ');\n    for (const phrase of banned) {\n      if (new RegExp('\\\\b' + phrase + '\\\\b').test(copy)) issues.push(name + ' contains \"' + phrase + '\"');\n    }\n    if (/\\[[^\\]]*(?:link|url|insert|placeholder|title|here|cta)[^\\]]*\\]|\\{\\{.*?\\}\\}|<(?:link|url)>|\\b(?:tbd|todo|lorem ipsum)\\b/i.test(content)) {\n      issues.push(name + ' contains a placeholder');\n    }\n    if ((copy.match(/#[\\p{L}\\p{N}_]+/gu)?.length ?? 0) > 1) issues.push(name + ' has more than one hashtag');\n    if ((copy.match(/\\p{Extended_Pictographic}/gu)?.length ?? 0) > 1) issues.push(name + ' has multiple emoji');\n  }\n  return { passed: issues.length === 0, issues };\n}\n\nconst request = $('Draft input').last(0, -1).json;\nconst result = $input.first().json;\nconst drafts = { ...(result.output ?? result) };\n// Discord's webhook node has no allowed_mentions field. Make mentions inert before review.\ndrafts.discord_announcement = drafts.discord_announcement.replace(/@(?=everyone|here|[!&]?\\d+>)/gi, '＠');\nconst review = qualityCheck(drafts, request.article.url);\nconst llm_retries = request.previous_drafts ? 1 : 0;\nreturn [{ json: { drafts, ...review, llm_retries,\n  quality_passed_first_try: llm_retries === 0 && review.passed } }];"
       }
     },
     {
@@ -627,7 +724,7 @@
       "parameters": {
         "resource": "message",
         "operation": "sendMessage",
-        "chatId": "={{ $vars.TELEGRAM_CHAT_ID }}",
+        "chatId": "={{ $('Config').first().json.TELEGRAM_CHAT_ID }}",
         "text": "={{ $json.text }}",
         "additionalFields": {
           "parse_mode": "Markdown",
@@ -662,7 +759,7 @@
       "parameters": {
         "resource": "message",
         "operation": "sendAndWait",
-        "chatId": "={{ $vars.TELEGRAM_CHAT_ID }}",
+        "chatId": "={{ $('Config').first().json.TELEGRAM_CHAT_ID }}",
         "message": "={{ $json.message }}",
         "responseType": "approval",
         "approvalOptions": {
@@ -729,7 +826,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "={{ $vars.SHEET_ID }}"
+          "value": "={{ $('Config').first().json.SHEET_ID }}"
         },
         "sheetName": {
           "__rl": true,
@@ -836,35 +933,18 @@
     {
       "id": "898fc024-067e-4945-878f-4d6e13498f06",
       "name": "Post to Discord",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
       "position": [
         5460,
         -240
       ],
       "parameters": {
-        "method": "POST",
-        "url": "={{ $vars.DISCORD_WEBHOOK_URL }}",
-        "sendQuery": true,
-        "queryParameters": {
-          "parameters": [
-            {
-              "name": "wait",
-              "value": "true"
-            }
-          ]
-        },
-        "sendBody": true,
-        "contentType": "json",
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ content: $json.drafts.discord_announcement, allowed_mentions: { parse: [] } }) }}",
+        "authentication": "webhook",
+        "operation": "sendLegacy",
+        "content": "={{ $json.drafts.discord_announcement }}",
         "options": {
-          "timeout": 30000,
-          "redirect": {
-            "redirect": {
-              "followRedirects": false
-            }
-          }
+          "wait": true
         }
       }
     },
@@ -896,7 +976,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "={{ $vars.SHEET_ID }}"
+          "value": "={{ $('Config').first().json.SHEET_ID }}"
         },
         "sheetName": {
           "__rl": true,
@@ -980,7 +1060,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "={{ $vars.SHEET_ID }}"
+          "value": "={{ $('Config').first().json.SHEET_ID }}"
         },
         "sheetName": {
           "__rl": true,
@@ -1030,7 +1110,7 @@
         "documentId": {
           "__rl": true,
           "mode": "id",
-          "value": "={{ $vars.SHEET_ID }}"
+          "value": "={{ $('Config').first().json.SHEET_ID }}"
         },
         "sheetName": {
           "__rl": true,
@@ -1069,7 +1149,7 @@
       "main": [
         [
           {
-            "node": "One article",
+            "node": "Config",
             "type": "main",
             "index": 0
           }
@@ -1078,6 +1158,46 @@
     },
     "Grass Learn hourly": {
       "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert settings request": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Only need chat ID?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Only need chat ID?": {
+      "main": [
+        [
+          {
+            "node": "Return chat ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
         [
           {
             "node": "One article",

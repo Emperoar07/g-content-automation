@@ -6,13 +6,14 @@ import * as code from './node-code.ts';
 const prompt = (name: string) => readFileSync('prompts/' + name + '.md', 'utf8').replaceAll('\r\n', '\n').trim();
 const sample = readFileSync('samples/input-article.md', 'utf8').split(/\r?\n/)[2];
 const handlerId = 'GrassErrors00001';
-const chatId = '={{ $vars.TELEGRAM_CHAT_ID }}';
+const chatId = "={{ $('Config').first().json.TELEGRAM_CHAT_ID }}";
 const base = 'n8n-nodes-base.';
 const ai = '@n8n/n8n-nodes-langchain.';
 const versions = {
   rssFeedReadTrigger: 1, manualTrigger: 1, set: 3.5, splitInBatches: 3, code: 2,
   httpRequest: 4.5, html: 1.3, googleSheets: 4.7, if: 2.4, telegram: 1.2,
-  stickyNote: 1, errorTrigger: 1, chainLlm: 1.9, lmChatOpenAi: 1.3,
+  stickyNote: 1, errorTrigger: 1, executeWorkflow: 1.4, executeWorkflowTrigger: 1.3, discord: 2,
+  chainLlm: 1.9, lmChatOpenAi: 1.3,
   lmChatAnthropic: 1.6, outputParserStructured: 1.3,
 };
 type Kind = keyof typeof versions;
@@ -59,7 +60,7 @@ function graph(name: string, workflowId: string) {
     }, options: {} });
   }
   function sheet(label: string, tab: string, x: number, y: number, lookup?: string) {
-    const params = { resource: 'sheet', documentId: locator('={{ $vars.SHEET_ID }}'), sheetName: locator(tab, 'name') };
+    const params = { resource: 'sheet', documentId: locator("={{ $('Config').first().json.SHEET_ID }}"), sheetName: locator(tab, 'name') };
     if (lookup) return add(label, 'googleSheets', x, y, {
       ...params, operation: 'read', filtersUI: { values: [{ lookupColumn: 'article_url', lookupValue: lookup }] },
       options: { returnFirstMatch: true },
@@ -71,9 +72,9 @@ function graph(name: string, workflowId: string) {
       }, options: { cellFormat: 'RAW', useAppend: true },
     });
   }
-  function send(label: string, x: number, y: number, parse_mode: string) {
+  function send(label: string, x: number, y: number, parse_mode: string, destination = chatId) {
     return add(label, 'telegram', x, y, {
-      resource: 'message', operation: 'sendMessage', chatId, text: '={{ $json.text }}',
+      resource: 'message', operation: 'sendMessage', chatId: destination, text: '={{ $json.text }}',
       additionalFields: { parse_mode, appendAttribution: false, disable_web_page_preview: true },
     });
   }
@@ -86,17 +87,29 @@ function graph(name: string, workflowId: string) {
 function main() {
   const { workflow, add, js, test, sheet, send, path, connect, note } =
     graph('Grass | Blog to reviewed social drafts', 'GrassSocial00001');
-  note('01 · Intake', -100, 640, 'Hourly Grass Learn RSS or edit the manual URL. Process one item per review so a decision never covers a batch.', 4);
-  add('Grass Learn hourly', 'rssFeedReadTrigger', 0, -120, {
+  note('01 · Intake', -560, 1080, 'Open Config to set the model provider, Telegram chat ID and spreadsheet ID. Keep secrets in Credentials. The error workflow requests only the chat ID. RSS and manual runs review one article at a time.', 4);
+  add('Grass Learn hourly', 'rssFeedReadTrigger', -260, 0, {
     pollTimes: { item: [{ mode: 'everyHour', minute: 0 }] }, feedUrl: 'https://www.grass.io/feed.xml',
   });
-  add('Manual test', 'manualTrigger', 0, 160);
-  add('Paste article URL', 'set', 220, 160, {
+  add('Manual test', 'manualTrigger', -500, 220);
+  add('Paste article URL', 'set', -260, 220, {
     assignments: { assignments: [{ id: id('link'), name: 'link', type: 'string', value: sample }] }, options: {},
   });
-  const loop = add('One article', 'splitInBatches', 440, 0, { batchSize: 1, options: {} });
-  path('Manual test', 'Paste article URL', loop);
-  connect('Grass Learn hourly', loop);
+  add('Alert settings request', 'executeWorkflowTrigger', -260, -220, { inputSource: 'passthrough' });
+  const settings = { LLM_PROVIDER: 'openai', TELEGRAM_CHAT_ID: '', SHEET_ID: '' };
+  add('Config', 'set', 0, 0, {
+    assignments: { assignments: Object.entries(settings).map(([name, value]) =>
+      ({ id: id(name), name, type: 'string', value })) },
+    includeOtherFields: true, options: {},
+  });
+  path('Manual test', 'Paste article URL', 'Config');
+  connect('Grass Learn hourly', 'Config');
+  connect('Alert settings request', 'Config');
+  test('Only need chat ID?', 220, 0, "$('Alert settings request').isExecuted");
+  js('Return chat ID', 440, -220, 'return [{ json: { TELEGRAM_CHAT_ID: $input.first().json.TELEGRAM_CHAT_ID } }];');
+  path('Config', 'Only need chat ID?', 'Return chat ID');
+  const loop = add('One article', 'splitInBatches', 440, 40, { batchSize: 1, options: {} });
+  connect('Only need chat ID?', loop, 1);
 
   note('02 · Read and deduplicate', 600, 1200, 'Fetch the article, isolate its text and keep up to 12,000 characters. A matching canonical URL in Run Log skips the model and publication.', 5);
   js('Start article', 660, 0, code.start);
@@ -122,7 +135,7 @@ function main() {
   note('03 · Draft and check', 1860, 1320, 'LLM_PROVIDER chooses one chain. Parsers enforce field types. The quality check routes a failed draft back with its issues exactly once. Review any remaining warnings.', 6);
   js('Draft input', 1980, 0, code.prepare);
   connect('Already logged?', 'Draft input', 1);
-  test('Use OpenAI?', 2200, 0, "$vars.LLM_PROVIDER === 'openai'");
+  test('Use OpenAI?', 2200, 0, "$('Config').first().json.LLM_PROVIDER === 'openai'");
   connect('Draft input', 'Use OpenAI?');
   const properties = {
     x_thread: { type: 'array', items: { type: 'string' } }, discord_announcement: { type: 'string' },
@@ -177,12 +190,9 @@ function main() {
   connect('Handled during wait?', 'Restore review', 1);
   test('Approved?', 5240, 40, "$json.decision === 'approved'");
   connect('Restore review', 'Approved?');
-  add('Post to Discord', 'httpRequest', 5460, -240, {
-    method: 'POST', url: '={{ $vars.DISCORD_WEBHOOK_URL }}',
-    sendQuery: true, queryParameters: { parameters: [{ name: 'wait', value: 'true' }] },
-    sendBody: true, contentType: 'json', specifyBody: 'json',
-    jsonBody: `={{ JSON.stringify({ content: $json.drafts.discord_announcement, allowed_mentions: { parse: [] } }) }}`,
-    options: { timeout: 30000, redirect: { redirect: { followRedirects: false } } },
+  add('Post to Discord', 'discord', 5460, -240, {
+    authentication: 'webhook', operation: 'sendLegacy',
+    content: '={{ $json.drafts.discord_announcement }}', options: { wait: true },
   });
   js('Two queue rows', 5680, -240, code.queue);
   sheet('Append Publish Queue', 'Publish Queue', 5900, -240);
@@ -202,11 +212,15 @@ return [{ json: { date: new Date().toISOString(), article_url, reason } }];`);
 
 function errors() {
   const { workflow, add, js, send, path, note } = graph('Grass | Error alerts', handlerId);
-  note('Automatic failures', -80, 700, 'Set this workflow in the main workflow settings after import. Telegram receives a short diagnostic and an execution link. Check trigger errors in Executions.', 3, -260);
+  note('Automatic failures', -80, 960, 'Assign this handler only to the Grass workflow. It asks that workflow for the chat ID from Config, then sends the error and execution link to Telegram.', 3, -260);
   add('Workflow failed', 'errorTrigger', 0, 0);
-  js('Format incident', 240, 0, code.failure);
-  send('Alert reviewer', 480, 0, 'HTML');
-  path('Workflow failed', 'Format incident', 'Alert reviewer');
+  add('Get alert destination', 'executeWorkflow', 240, 0, {
+    source: 'database', workflowId: locator('={{ $json.workflow.id }}'),
+    mode: 'once', options: { waitForSubWorkflow: true },
+  });
+  js('Format incident', 480, 0, code.failure);
+  send('Alert reviewer', 720, 0, 'HTML', '={{ $json.TELEGRAM_CHAT_ID }}');
+  path('Workflow failed', 'Get alert destination', 'Format incident', 'Alert reviewer');
   return workflow;
 }
 
