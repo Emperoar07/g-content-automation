@@ -15,7 +15,7 @@ const privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draf
 `;
 
 export const saveDraft = String.raw`
-const { article, started_at } = $('Clean article').last(0, -1).json;
+const { article, started_at, image_url = '' } = $('Clean article').last(0, -1).json;
 const { drafts, issues, llm_retries, llm_provider, quality_passed_first_try } = $('Quality check').last(0, -1).json;
 const { review_token } = $input.first().json;
 if (!/^[a-f0-9]{64}$/.test(review_token)) throw new Error('Could not make a private review link');
@@ -31,7 +31,7 @@ if (Array.from(announcement).length >= 1000 || !announcement.trimEnd().endsWith(
 }
 const row = {
   draft_id: 'd' + $execution.id + '_' + ($runIndex + 1), review_token, article_title: article.title,
-  article_url: article.url, started_at, created_at: new Date().toISOString(),
+  article_url: article.url, image_url, started_at, created_at: new Date().toISOString(),
   ...drafts, x_thread: JSON.stringify(drafts.x_thread), telegram_post,
   issues: issues.join('\n'), llm_retries, llm_provider, quality_passed_first_try, rejected_at: '', x_ids: '[]'
 };
@@ -86,39 +86,55 @@ const selected = channels.filter(key => form[key] === 'yes');
 if (form.decision !== 'approve' || !selected.length || selected.some(key => !remaining.includes(key))) {
   return [{ json: { view: 'review', row, status: 409 } }];
 }
-return [{ json: { row, decision: 'approved', decided_at, selected } }];`;
+// A missing preview must never result in an unseen attachment.
+const withImage = selected.filter(key => row.image_file_id && form.preview === row.image_file_id &&
+  form.remove_image !== 'yes' && form['remove_' + key] !== 'yes');
+const previewMissing = !!row.image_file_id && form.preview !== row.image_file_id;
+return [{ json: { row, decision: 'approved', decided_at, selected, withImage, previewMissing } }];`;
 
 export const jobs = common + String.raw`
-const { row, selected } = $input.first().json;
-return selected.map(channel => ({ json: {
-  channel, draft_id: row.draft_id,
-  text: channel === 'telegram' ? escape(row.telegram_post) :
-    channel === 'discord' ? row.discord_announcement : channel === 'linkedin' ? row.linkedin_post : row.x_thread
-} }));`;
+const { row, selected, withImage = [], image_error, previewMissing } = $input.first().json;
+return selected.map(channel => {
+  const use = withImage.includes(channel) && !!$input.first().binary?.cover;
+  const image_note = !row.image_file_id ? 'Text only' : use ? 'With cover' :
+    previewMissing || (image_error && withImage.includes(channel)) ? 'Cover unavailable. Text only.' : 'Text only by request';
+  const text = channel === 'telegram' ? escape(row.telegram_post) :
+    channel === 'discord' ? row.discord_announcement : channel === 'linkedin' ? row.linkedin_post : row.x_thread;
+  return { json: { channel, draft_id: row.draft_id, text, image_note, use_image: use,
+    long_caption: channel === 'telegram' && row.telegram_post.length > 1024 },
+    ...(use ? {binary: $input.first().binary} : {}) };
+});`;
 
 export const queue = String.raw`
 const { row } = $('Check review').first().json;
 return [{ json: { draft_id: row.draft_id, date: new Date().toISOString(),
-  article_url: row.article_url, channel: 'X', content: row.x_thread, status: 'ready' } }];`;
+  article_url: row.article_url, image_url: $input.first().json.use_image ? row.image_url : '',
+  image_file_id: $input.first().json.use_image ? row.image_file_id : '', channel: 'X', content: row.x_thread, status: 'ready' } }];`;
 
 // On a retry, start with the first tweet that has no saved receipt.
 export const nextTweet = String.raw`
 const { row } = $('Check review').first().json;
 const ids = JSON.parse($input.first().json.x_ids || row.x_ids || '[]');
 const thread = JSON.parse(row.x_thread);
-return [{ json: { text: thread[ids.length], ids, parent: ids.at(-1) || '', total: thread.length } }];`;
+const job = $input.first();
+const use_image = !ids.length && !!job.binary?.cover;
+const text = String(thread[ids.length] ?? '');
+const valid = !!text.trim() && Array.from(text).length <= 280;
+return [{ json: { text, ids, parent: ids.at(-1) || '', total: thread.length, use_image, valid,
+  image_note: job.json.image_note || row.x_image_note }, ...(use_image ? {binary:job.binary} : {}) }];`;
 
 export const receipt = String.raw`
-const { ids, total } = $('Next X post').last(0, -1).json;
+const { ids, total, valid, use_image, image_note } = $('Next X post').last(0, -1).json;
 const response = $input.first().json;
 const id = response.data?.id ?? response.id;
 const ok = !response.error && /^\d+$/.test(id);
 const saved = ok ? [...ids, String(id)] : ids;
-return [{ json: { x_ids: JSON.stringify(saved), more: ok && saved.length < total,
+const missed = valid && use_image && !$('Attach X cover').last(0, -1).json.media_id;
+return [{ json: { image_note: missed ? 'Upload failed. Text only.' : image_note, x_ids: JSON.stringify(saved), more: ok && saved.length < total,
   complete: ok && saved.length === total, first: saved[0] || '' } }];`;
 
 export const outcome = common + String.raw`
-const { channel, draft_id } = $('One channel').last(1, -1).json;
+const { channel, draft_id, image_note } = $('One channel').last(1, -1).json;
 const result = $input.first().json;
 let link = '';
 let queued = false;
@@ -149,6 +165,7 @@ if (!result.error) {
 }
 patch[channel + '_status'] = queued ? 'queued' : link ? 'posted' : 'failed';
 patch[channel + '_link'] = link;
+if (image_note) patch[channel + '_image_note'] = channel === 'x' && result.image_note ? result.image_note : image_note;
 return [{ json: patch }];`;
 
 export const log = common + String.raw`
@@ -202,14 +219,20 @@ if (view === 'review') {
       (row.issues ? '<aside><strong>Check before you approve</strong><div class="copy">' + escape(row.issues) + '</div></aside>' : '') +
       '<form method="post" action="' + escape(reviewURL()) + '">' +
       hidden('draft', row.draft_id) + hidden('token', row.review_token) +
+      (data.preview ? hidden('preview', row.image_file_id) +
+        '<figure><img alt="Cover from the article" src="' + escape(data.preview) + '">' +
+        '<label><input type="checkbox" name="remove_image" value="yes">Remove image from all selected posts</label></figure>' :
+        hint(data.image_error ? 'The cover could not be opened. These posts will use text only.' : row.image_note || 'Text only')) +
       '<h2>Where would you like to share this?</h2>' + hint('Choose what to send now. You can come back for the rest.') +
       keys.map(key => {
         const retry = row[key + '_status'] === 'failed' ? hint('The last attempt failed. Check the channel before trying again.') : '';
         const queue = key === 'x' && !config.X_ACCOUNT?.trim() ? hint('Save this thread in Publish Queue for you to post later.') : '';
         const copy = key === 'x' ? '<ol>' + JSON.parse(row.x_thread).map(post => '<li>' + escape(post) + '</li>').join('') + '</ol>' :
           '<div class="copy">' + escape(copies[key]) + '</div>';
-        return '<article><label><input type="checkbox" name="' + key + '" value="yes">' + labels[key] +
-          '</label>' + retry + queue + copy + '</article>';
+        return '<article><label><input type="checkbox" class="channel" name="' + key + '" value="yes">' + labels[key] +
+          '</label>' + retry + queue + copy +
+          (data.preview ? '<label class="remove"><input type="checkbox" name="remove_' + key +
+            '" value="yes">Remove image for ' + labels[key] + '</label>' : '') + '</article>';
       }).join('') +
       '<div class="actions"><span aria-live="polite" id="count">None selected</span>' +
       '<button id="approve" name="decision" value="approve" disabled>Approve</button></div>' +
@@ -217,9 +240,9 @@ if (view === 'review') {
       '<label for="reason">Reason (optional)</label><textarea name="reason" id="reason" rows="2" maxlength="500"></textarea>' +
       '<button class="reject" name="decision" value="reject">Reject</button></section></form>' +
       '<script>const form=document.querySelector("form"), approve=document.getElementById("approve");' +
-      'function update(){const n=form.querySelectorAll("input:checked").length;approve.disabled=n===0;' +
+      'function update(){const n=form.querySelectorAll(".channel:checked").length;approve.disabled=n===0;' +
       'document.getElementById("count").textContent=n?n+" selected":"None selected"}' +
-      'form.addEventListener("change",update);window.addEventListener("pageshow",update);update();' +
+      'form.addEventListener("change",update);window.addEventListener("pageshow",()=>{busy=false;form.reset();update()});update();' +
       'let busy=false;form.addEventListener("submit",event=>{if(busy)event.preventDefault();busy=true})</script>';
   }
 }

@@ -56,7 +56,7 @@ it('keeps all Sheet and Telegram destinations tied to the shared settings', () =
     expect(n.parameters.documentId).toMatchObject({ value: "={{ $('Config').first().json.SHEET_ID }}" });
   }
   for (const n of main.nodes.filter(n => n.type.endsWith('.telegram'))) {
-    const field = n.name === 'Post to Telegram' ? 'TELEGRAM_CHANNEL_ID' : 'TELEGRAM_CHAT_ID';
+    const field = ['Post to Telegram', 'Send Telegram photo'].includes(n.name) ? 'TELEGRAM_CHANNEL_ID' : 'TELEGRAM_CHAT_ID';
     expect(n.parameters.chatId).toBe("={{ $('Config').first().json." + field + " }}");
   }
   expect(node('Get alert destination').parameters.workflowId).toMatchObject({ value: '={{ $json.workflow.id }}' });
@@ -401,4 +401,96 @@ it('resumes a partial X thread at the last confirmed reply', () => {
     } else patch = result('x',receipt);
   }
   expect(patch).toMatchObject({x_status:'posted', x_link:'https://x.com/i/status/10'});
+});
+
+function findImage(feed = {}, page = {}) {
+  const intake = run('Start article',{...config,link:'https://example.org/blog/post/',...feed})[0].json;
+  return run('Clean article',{headline:'Story',articleBody:'a'.repeat(100),...page},
+    {'Start article':intake})[0].json.image_url;
+}
+const pageImages = { ogImage: '/social.jpg', bodyImage: '../cover.webp', articleImage: '/banner.png' };
+it('prefers a feed enclosure or media content over page images', () => {
+  const image = 'https://example.org/feed.jpg';
+  expect(findImage({enclosure:{type:'image/jpeg',url:image}},pageImages)).toBe(image);
+  const item = run('Match feed item', [{link:'different'}, {link:url, 'media:content':{$:{medium:'image',url:image}}}],
+    {'One article':{link:url}})[0].json;
+  expect(findImage(item,pageImages)).toBe(image);
+  expect(findImage({enclosure:{type:'audio/mpeg',url:image}},pageImages)).toBe('https://example.org/social.jpg');
+});
+it('uses the page image, then the first body image and resolves relative paths', () => {
+  expect(findImage({},pageImages)).toBe('https://example.org/social.jpg');
+  expect(findImage({}, {...pageImages,ogImage:''})).toBe('https://example.org/blog/cover.webp');
+  expect(findImage({}, {articleImage:'//static.example.org/img.png'})).toBe('https://static.example.org/img.png');
+  expect(findImage({}, {ogImage:'data:image/png,ignored',mainImage:'/post.jpg'})).toBe('https://example.org/post.jpg');
+});
+it('keeps text when the image is missing, invalid or unavailable', async () => {
+  expect(findImage()).toBe('');
+  for (const image_url of ['', 'https://example.org/cover.png']) {
+    const row = run('Cover details', {error:'missing'}, {'Draft row':{...saved,image_url}})[0].json;
+    expect(row.image_file_id).toBe('');
+    expect(row.image_note).toContain('Text only');
+    expect(row.image_url).toBe(image_url);
+    expect(render(review(row)).html).not.toContain('<img');
+    expect(submit({discord:'yes'},row).withImage).toEqual([]);
+  }
+  expect(await run('Check cover file', {error:'offline'})).toEqual([{json:{valid:false}}]);
+  expect(await run('Prepare cover', {}, {'Check review':{row:saved}})).toEqual([{json:{row:saved,image_error:true}}]);
+  expect(node('Download blog cover')).toMatchObject({onError:'continueRegularOutput'});
+  expect(main.nodes.filter(n => n.type.endsWith('.httpRequest') && n.parameters.url === '={{ $json.image_url }}')).toHaveLength(1);
+});
+it('shows the saved cover above the drafts and lets the reviewer remove it', () => {
+  const row = {...saved,image_file_id:'sample'};
+  const html = render({...review(row),preview:'data:image/webp;base64,example'}).html;
+  expect(html.indexOf('<img')).toBeGreaterThan(0);
+  expect(html.indexOf('<img')).toBeLessThan(html.indexOf('class="channel"'));
+  expect(html).toContain('Remove image');
+  expect(html).toContain('querySelectorAll(".channel:checked")');
+  const fields = {preview:'sample',telegram:'yes',linkedin:'yes'};
+  expect(submit(fields,row).withImage).toEqual(['linkedin','telegram']);
+  expect(submit({...fields,remove_telegram:'yes'},row).withImage).toEqual(['linkedin']);
+  expect(submit({...fields,remove_image:'yes'},row).withImage).toEqual([]);
+  expect(submit({...fields,preview:'stale'},row).withImage).toEqual([]);
+  expect(submit({remove_image:'yes'},row).status).toBe(409);
+  const [job] = run('Selected channels',submit({...fields,remove_image:'yes'},row),{Config:config});
+  expect(job.binary).toBeUndefined();
+  expect(job.json.use_image).toBe(false);
+});
+it('passes one saved file to each selected destination and keeps the queue choice', () => {
+  const row = {...saved,image_file_id:'sample',image_url:'https://example.org/cover.png'};
+  const selection = submit({preview:'sample',telegram:'yes',linkedin:'yes',discord:'yes',x:'yes',remove_linkedin:'yes'},row);
+  const binary = {cover:{fileName:'cover.png'}};
+  const jobs = new Function('$input','$',String(node('Selected channels').parameters.jsCode))(
+    {first:()=>({json:selection,binary})},()=>({first:()=>({json:config})}));
+  expect(jobs.map((j:{binary: unknown})=>j.binary)).toEqual([binary,undefined,binary,binary]);
+  const refs = {'Check review':selection};
+  expect(run('Queue row',jobs[3].json,refs)[0].json.image_url).toBe(row.image_url);
+  expect(run('Queue row',{use_image:false},refs)[0].json.image_url).toBe('');
+  expect(node('Post Discord cover').parameters).toMatchObject({files:{values:[{inputFieldName:'cover'}]}});
+  expect(JSON.stringify(node('Post Discord cover').parameters.embeds)).toContain('attachment://');
+  expect(node('Post to LinkedIn').parameters.shareMediaCategory).toContain('IMAGE');
+  expect(node('Send Telegram photo').parameters).toMatchObject({operation:'sendPhoto',binaryData:true,binaryPropertyName:'cover'});
+});
+it('sends long Telegram copy separately after the photo', () => {
+  const decision = submit({telegram:'yes'}, {...saved,telegram_post:'a'.repeat(1025)});
+  const job = run('Selected channels',decision,{Config:config})[0].json;
+  expect(job.long_caption).toBe(true);
+  const refs = {'One channel':job};
+  const conditionSource = node('Send full text?').parameters.conditions as {conditions:{leftValue:string}[]};
+  expect(new Function('$json','$','return '+conditionSource.conditions[0].leftValue.slice(3,-2))(
+    {result:{message_id:1}},()=>({last:()=>({json:job})}))).toBe(true);
+  expect(run('Full announcement',{},refs)[0].json.text).toHaveLength(1025);
+  expect(route('Full announcement')).toEqual(['Post to Telegram']);
+});
+it('attaches media only to the first X post and keeps text on upload failure', () => {
+  expect(node('Upload X cover').parameters.url).toBe('https://api.x.com/2/media/upload');
+  expect(node('Post to X').parameters.additionalFields).toHaveProperty('attachments');
+  expect(node('Reply on X').parameters.additionalFields).not.toHaveProperty('attachments');
+  const item = {text:'Hello',use_image:true};
+  const refs = {'Next X post':item};
+  expect(run('Attach X cover',{data:{id:'42'}},refs)[0].json).toMatchObject({text:item.text,media_id:'42'});
+  expect(run('Attach X cover',{error:'busy'},refs)[0].json).toMatchObject({text:item.text,media_id:''});
+  const row = {...saved,x_thread:JSON.stringify(['a'.repeat(281)])};
+  const post = run('Next X post',{}, {'Check review':{row}})[0].json;
+  expect(condition('X text fits?',post)).toBe(false);
+  expect(route('X text fits?',1)).toEqual(['Invalid X text']);
 });

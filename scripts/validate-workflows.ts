@@ -68,7 +68,7 @@ export function validate(flow: Workflow, expected: Workflow) {
     if (config?.type !== 'n8n-nodes-base.set' || config.parameters.includeOtherFields !== true ||
         !isDeepStrictEqual(settings, [['LLM_PROVIDER', 'free_fallback'], ['OPENROUTER_MODEL', 'openrouter/free'],
           ['TELEGRAM_CHAT_ID', ''], ['SHEET_ID', ''], ['TELEGRAM_CHANNEL_ID', ''], ['WEBHOOK_BASE_URL', ''],
-          ['DASHBOARD_TOKEN', ''], ['DISCORD_SERVER_ID', ''], ['LINKEDIN_PERSON_ID', ''], ['X_ACCOUNT', '']])) {
+          ['DASHBOARD_TOKEN', ''], ['DISCORD_SERVER_ID', ''], ['LINKEDIN_PERSON_ID', ''], ['X_ACCOUNT', ''], ['COVER_FOLDER_ID', '']])) {
       throw new Error('Config must preserve input and export the free route, free model and empty private fields');
     }
     validateDraftRoutes(flow);
@@ -85,7 +85,8 @@ export function validate(flow: Workflow, expected: Workflow) {
     if (random?.type !== 'n8n-nodes-base.crypto' || random.parameters.action !== 'generate' ||
         random.parameters.stringLength !== 64 || random.parameters.encodingType !== 'hex' ||
         random.parameters.dataPropertyName !== 'review_token') throw new Error('Missing private review key');
-    for (const name of ['Post to Telegram', 'Post to Discord', 'Post to LinkedIn', 'Post to X', 'Reply on X', 'Append Publish Queue']) {
+    for (const name of ['Keep cover', 'Open saved cover', 'Download blog cover', 'Upload X cover',
+      'Post Discord cover', 'Send Telegram photo', 'Post to Telegram', 'Post to Discord', 'Post to LinkedIn', 'Post to X', 'Reply on X', 'Append Publish Queue']) {
       const step = flow.nodes.find(n => n.name === name);
       if (!step || !('onError' in step && step.onError === 'continueRegularOutput') ||
           'retryOnFail' in step) throw new Error('Check how delivery failures are handled at ' + name);
@@ -94,6 +95,15 @@ export function validate(flow: Workflow, expected: Workflow) {
     if (update?.parameters.operation !== 'update' ||
         !isDeepStrictEqual((update.parameters.columns as { matchingColumns: string[] }).matchingColumns, ['draft_id'])) {
       throw new Error('Channel updates must match the draft ID');
+    }
+    const cover = flow.nodes.find(n => n.name === 'Download blog cover');
+    const uploads = flow.nodes.filter(n => n.type === 'n8n-nodes-base.httpRequest' &&
+      n.parameters.url === 'https://api.x.com/2/media/upload');
+    if (cover?.parameters.url !== '={{ $json.image_url }}' || uploads.length !== 1 ||
+        uploads[0].parameters.genericAuthType !== 'oAuth2Api' ||
+        flow.nodes.find(n => n.name === 'Send Telegram photo')?.parameters.operation !== 'sendPhoto' ||
+        flow.nodes.find(n => n.name === 'Post Discord cover')?.parameters.authentication !== 'webhook') {
+      throw new Error('Check cover storage and posting settings');
     }
     const discord = flow.nodes.find(node => node.name === 'Post to Discord');
     if (discord?.type !== 'n8n-nodes-base.discord' || discord.parameters.authentication !== 'webhook' ||

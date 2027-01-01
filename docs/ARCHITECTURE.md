@@ -48,6 +48,16 @@ The [writing checks](../scripts/quality-check.ts) count posts, characters and wo
 
 A rewrite starts with the first service in the selected order. The field `llm_retries` counts only editorial rewrites. It is zero or one. Switching services does not use the rewrite.
 
+## Keeping the original cover
+
+The hourly check reads the image attached to the feed item. A second reading of the feed keeps the `media:content` field that n8n normally leaves out. Sprout looks for an image attachment first, then media content, then the page’s `og:image`, then the first image in the article. Pasted links start with the page.
+
+After the writing checks, Sprout downloads the chosen file once. It checks the file type and size, saves the original in a private Google Drive folder and records the source address, file ID and result in **Drafts**. A missing file leaves the writing and review steps intact.
+
+The review opens the saved file after checking the private key. A submission can only include an image the page offered. The reviewer can remove it for one channel or the whole selection. Sprout reads the saved copy once for that submission and shares the file across the selected steps. The next review starts with fresh choices.
+
+Discord displays the attached file in the message. LinkedIn uploads it through the Images service and includes its ID in the post. Telegram sends a photo, with a second message for long announcements. X uploads once and attaches the returned number to the first post only. For a queued thread Sprout keeps the source address and saved file ID. Removing the image leaves both queue fields empty.
+
 ## Reviewing and publishing
 
 Telegram sends the title, summary, writing service and a private **Review drafts** link. The page and the form both check the random key stored with that draft. The drafts page has a separate key and lists up to 50 recent reviews. Keep both kinds of links private.
@@ -79,6 +89,6 @@ I used n8n 2.50.23 on a local computer. The writing step was version 1.9 and the
 
 A local rehearsal used saved article text and simulated service replies. It covered all three writing services, a rewrite, an alert and a repeat article. In Chrome I checked the private pages, sent a selection, reopened a failed channel and rejected the rest. These checks used local n8n. No live posts went out.
 
-The n8n software kit gives one warning about the Discord step. It checks the action against a list of channel settings. The installed Discord step accepts **Send a Message** with **Webhook** selected. I checked the message and the request for delivery confirmation with a simulated connection.
+The n8n software kit gives a warning for each Discord step. It checks the action against a list of channel settings. The installed Discord step accepts **Send a Message** with **Webhook** selected. I tested the original Grass cover on the local page and checked the requests for all four channels with simulated replies. These checks did not use live posting accounts.
 
 A live run on n8n Cloud still needs your accounts. The [setup guide](SETUP.md) walks through that test.

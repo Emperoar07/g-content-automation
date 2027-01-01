@@ -1,6 +1,8 @@
+import * as cover from './cover.ts';
+
 // JavaScript for n8n's run-once-for-all-items sandbox. Each loop handles one article.
 // Explicit latest-run references also work after a wait, when item links may be lost.
-export const start = String.raw`
+export const start = cover.find + String.raw`
 const { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = $input.first().json;
 if (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {
   throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');
@@ -18,7 +20,7 @@ const url = String(link ?? '').trim().split('#')[0];
 if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s\\]*)?$/i.test(url)) {
   throw new Error('Paste the public article link starting with https://');
 }
-return [{ json: { url, started_at: new Date().toISOString() } }];`;
+return [{ json: { url, feedImages, started_at: new Date().toISOString() } }];`;
 
 export const article = String.raw`
 const input = $('Start article').last(0, -1).json;
@@ -31,9 +33,10 @@ const origin = input.url.match(/^https:\/\/[^/]+/i)[0];
 let canonical = clean(page.canonical).split('#')[0];
 if (/^\/(?!\/)/.test(canonical)) canonical = origin + canonical;
 const url = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s\\]*)?$/i.test(canonical) ? canonical : input.url;
+` + cover.resolve + String.raw`
 const published = clean(page.published || page.time || page.grassDate).replace(/^Published\s+/i, '');
 return [{ json: {
-  started_at: input.started_at,
+  started_at: input.started_at, image_url,
   article: { url, title: title.slice(0, 350), published: published || null,
     body: Array.from(body).slice(0, 12000).join('') }
 } }];`;

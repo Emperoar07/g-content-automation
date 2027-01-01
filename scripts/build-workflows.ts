@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { qualityCheck } from './quality-check.ts';
+import * as cover from './cover.ts';
 import * as review from './review.ts';
 import * as code from './node-code.ts';
 
@@ -11,7 +12,7 @@ const chatId = "={{ $('Config').first().json.TELEGRAM_CHAT_ID }}";
 const base = 'n8n-nodes-base.';
 const ai = '@n8n/n8n-nodes-langchain.';
 const versions = {
-  webhook: 2.3, respondToWebhook: 1.5, crypto: 2, linkedIn: 1, twitter: 2,
+  googleDrive: 3, rssFeedRead: 1.2, webhook: 2.3, respondToWebhook: 1.5, crypto: 2, linkedIn: 1, twitter: 2,
   rssFeedReadTrigger: 1, manualTrigger: 1, set: 3.5, splitInBatches: 3, code: 2,
   httpRequest: 4.5, html: 1.3, googleSheets: 4.7, if: 2.4, telegram: 1.2,
   stickyNote: 1, errorTrigger: 1, executeWorkflow: 1.4, executeWorkflowTrigger: 1.3, discord: 2,
@@ -102,7 +103,7 @@ function main() {
   const settings = {
     LLM_PROVIDER: 'free_fallback', OPENROUTER_MODEL: 'openrouter/free', TELEGRAM_CHAT_ID: '', SHEET_ID: '',
     TELEGRAM_CHANNEL_ID: '', WEBHOOK_BASE_URL: '', DASHBOARD_TOKEN: '', DISCORD_SERVER_ID: '',
-    LINKEDIN_PERSON_ID: '', X_ACCOUNT: '',
+    LINKEDIN_PERSON_ID: '', X_ACCOUNT: '', COVER_FOLDER_ID: '',
   };
   add('Config', 'set', 0, 0, {
     assignments: { assignments: Object.entries(settings).map(([name, value]) =>
@@ -131,7 +132,15 @@ function main() {
 
   note('02 · Read and deduplicate', 600, 1200, 'Use up to 12,000 characters of article text. Skip an article already saved or reviewed. A failed draft run alone still allows a manual retry.', 5);
   js('Start article', 660, 0, code.start);
-  connect(loop, 'Start article', 1);
+  const isolate = { onError: 'continueRegularOutput', alwaysOutputData: true };
+  test('Read feed images?', 620, 460, "$('Grass Learn hourly').isExecuted && !$json['media:content']");
+  connect(loop, 'Read feed images?', 1);
+  add('Read feed images', 'rssFeedRead', 880, 460, {
+    url: 'https://www.grass.io/feed.xml', options: { customFields: 'media:content' },
+  }, isolate);
+  js('Match feed item', 1100, 460, cover.feed);
+  path('Read feed images?', 'Read feed images', 'Match feed item', 'Start article');
+  connect('Read feed images?', 'Start article', 1);
   add('Fetch article', 'httpRequest', 880, 0, { method: 'GET', url: '={{ $json.url }}',
     options: { timeout: 30000, response: { response: { responseFormat: 'text', outputPropertyName: 'data' } } } },
   { retryOnFail: true, maxTries: 4, waitBetweenTries: 2000 });
@@ -141,6 +150,9 @@ function main() {
   add('Extract HTML', 'html', 1100, 0, { operation: 'extractHtmlContent', sourceData: 'json',
     dataPropertyName: 'data', extractionValues: { values: [
       text('headline', 'h1'), attr('ogTitle', 'meta[property="og:title"]', 'content'), text('pageTitle', 'title'),
+      attr('ogImage', 'meta[property="og:image"]', 'content'),
+      attr('bodyImage', '.article-body img[src]', 'src'), attr('articleImage', 'article img[src]', 'src'),
+      attr('mainImage', 'main img[src]', 'src'),
       attr('canonical', 'link[rel="canonical"]', 'href'), attr('published', 'meta[property="article:published_time"]', 'content'),
       attr('time', 'time[datetime]', 'datetime'), text('grassDate', '.ins-meta span:first-child'),
       text('grassBody', '.article-body'), text('articleBody', 'article'), text('mainBody', 'main'),
@@ -208,11 +220,30 @@ function main() {
     action: 'generate', encodingType: 'hex', stringLength: 64, dataPropertyName: 'review_token',
   });
   js('Draft row', 4460, 0, review.saveDraft);
-  sheet('Save draft', 'Drafts', 4680, 0);
-  js('Review packet', 4900, 0, review.packet);
-  send('Send review link', 5120, 0, 'HTML');
+  sheet('Save draft', 'Drafts', 6000, 0);
+  js('Review packet', 6220, 0, review.packet);
+  send('Send review link', 6440, 0, 'HTML');
   connect('Needs first repair?', 'Private key for draft', 1);
-  path('Private key for draft', 'Draft row', 'Save draft', 'Review packet', 'Send review link', loop);
+  note('Save the original cover', 5480, 1180, 'Sprout keeps one private copy in Google Drive. If the picture is missing, Sprout saves the text and a note in Drafts.', 5);
+  test('Cover found?', 4680, 0, "!!$json.image_url && !!$('Config').first().json.COVER_FOLDER_ID");
+  add('Download blog cover', 'httpRequest', 4900, 240, {
+    method: 'GET', url: '={{ $json.image_url }}', options: {
+      timeout: 15000, response: { response: { responseFormat: 'file', outputPropertyName: 'cover' } },
+    },
+  }, isolate);
+  js('Check cover file', 5120, 240, cover.inspect);
+  test('Usable image?', 5340, 240, '$json.valid');
+  add('Keep cover', 'googleDrive', 5560, 240, {
+    resource: 'file', operation: 'upload', inputDataFieldName: 'cover',
+    name: "={{ $('Draft row').last(0, -1).json.draft_id + '_' + $binary.cover.fileName }}",
+    driveId: locator('My Drive', 'list'), folderId: locator("={{ $('Config').first().json.COVER_FOLDER_ID }}"),
+    options: { simplifyOutput: true },
+  }, isolate);
+  js('Cover details', 5780, 0, cover.saved);
+  path('Private key for draft', 'Draft row', 'Cover found?', 'Download blog cover', 'Check cover file',
+    'Usable image?', 'Keep cover', 'Cover details', 'Save draft', 'Review packet', 'Send review link', loop);
+  connect('Cover found?', 'Cover details', 1);
+  connect('Usable image?', 'Cover details', 1);
   sheet('Append Run Log', 'Run Log', 4040, 540);
   js('Failure notice', 4260, 540, code.notice);
   send('Alert drafting failure', 4480, 540, 'HTML');
@@ -232,7 +263,15 @@ function main() {
   js('Check review', 1320, 1120, review.authorize);
   test('New decision?', 1540, 1120, '!!$json.decision');
   test('Approved?', 1760, 1120, "$json.decision === 'approved'");
-  path('Load draft', 'Check review', 'New decision?', 'Approved?');
+  test('Need saved cover?', 1540, 1760,
+    "!!$json.row?.image_file_id && ($json.view === 'review' || !!$json.withImage?.length)");
+  add('Open saved cover', 'googleDrive', 1760, 1760, {
+    resource: 'file', operation: 'download', fileId: locator('={{ $json.row.image_file_id }}'),
+    options: { binaryPropertyName: 'cover' },
+  }, isolate);
+  js('Prepare cover', 1980, 1760, cover.restore);
+  path('Load draft', 'Check review', 'Need saved cover?', 'Open saved cover', 'Prepare cover', 'New decision?', 'Approved?');
+  connect('Need saved cover?', 'New decision?', 1);
   connect('New decision?', 'Show page', 1);
   js('Close review', 1980, 1460, 'const {row, decided_at} = $input.first().json; return [{json:{draft_id:row.draft_id, rejected_at:decided_at}}];');
   sheet('Save rejection', 'Drafts', 2200, 1460, 'update');
@@ -243,7 +282,6 @@ function main() {
   js('Selected channels', 1980, 1120, review.jobs);
   const each = add('One channel', 'splitInBatches', 2200, 1120, { batchSize: 1, options: {} });
   path('Approved?', 'Selected channels', each);
-  const isolate = { onError: 'continueRegularOutput', alwaysOutputData: true };
   test('Discord?', 2460, 1380, "$json.channel === 'discord'");
   test('LinkedIn?', 2680, 1600, "$json.channel === 'linkedin'");
   test('Telegram?', 2900, 1820, "$json.channel === 'telegram'");
@@ -255,16 +293,36 @@ function main() {
   add('Post to Discord', 'discord', 3360, 1380, {
     authentication: 'webhook', operation: 'sendLegacy', content: '={{ $json.text }}', options: { wait: true },
   }, isolate);
+  test('Discord cover?', 3100, 1380, '$json.use_image');
+  add('Post Discord cover', 'discord', 3360, 1160, {
+    authentication: 'webhook', operation: 'sendLegacy', content: '={{ $json.text }}', options: { wait: true },
+    embeds: { values: [{ inputMethod: 'fields', image: "={{ 'attachment://' + $binary.cover.fileName }}" }] },
+    files: { values: [{ inputFieldName: 'cover' }] },
+  }, isolate);
+  path('Discord?', 'Discord cover?', 'Post Discord cover', 'Channel result');
+  connect('Discord cover?', 'Post to Discord', 1);
+  connect('Post to Discord', 'Channel result');
   add('Post to LinkedIn', 'linkedIn', 3360, 1600, {
     authentication: 'standard', resource: 'post', operation: 'create', postAs: 'person',
     person: "={{ $('Config').first().json.LINKEDIN_PERSON_ID }}", text: '={{ $json.text }}',
-    shareMediaCategory: 'NONE', additionalFields: {},
+    shareMediaCategory: "={{ $json.use_image ? 'IMAGE' : 'NONE' }}", binaryPropertyName: 'cover', additionalFields: {},
   }, isolate);
   add('Post to Telegram', 'telegram', 3360, 1820, {
     resource: 'message', operation: 'sendMessage', chatId: "={{ $('Config').first().json.TELEGRAM_CHANNEL_ID }}",
     text: '={{ $json.text }}', additionalFields: { parse_mode: 'HTML', appendAttribution: false, disable_web_page_preview: true },
   }, isolate);
-  for (const name of ['Discord', 'LinkedIn', 'Telegram']) path(name + '?', 'Post to ' + name, 'Channel result');
+  path('LinkedIn?', 'Post to LinkedIn', 'Channel result');
+  test('Telegram cover?', 3120, 1820, '$json.use_image');
+  add('Send Telegram photo', 'telegram', 3580, 1820, {
+    resource: 'message', operation: 'sendPhoto', chatId: "={{ $('Config').first().json.TELEGRAM_CHANNEL_ID }}",
+    binaryData: true, binaryPropertyName: 'cover',
+    additionalFields: { parse_mode: 'HTML', caption: "={{ $json.long_caption ? 'Read the announcement below.' : $json.text }}" },
+  }, isolate);
+  test('Send full text?', 3800, 1820, "!$json.error && !!($json.result?.message_id || $json.message_id) && $('One channel').last(1, -1).json.long_caption");
+  js('Full announcement', 4020, 1820, "return [{json: {text: $('One channel').last(1, -1).json.text}}];");
+  path('Telegram?', 'Telegram cover?', 'Send Telegram photo', 'Send full text?', 'Full announcement', 'Post to Telegram', 'Channel result');
+  connect('Telegram cover?', 'Post to Telegram', 1);
+  connect('Send full text?', 'Channel result', 1);
 
   js('Queue row', 3360, 2040, review.queue);
   sheet('Append Publish Queue', 'Publish Queue', 3580, 2040, 'append', undefined, undefined, isolate);
@@ -272,13 +330,28 @@ function main() {
   path('Queue row', 'Append Publish Queue', 'Channel result');
   js('Next X post', 3360, 2340, review.nextTweet);
   test('Reply on X?', 3580, 2340, '!!$json.parent');
-  path('X connected?', 'Next X post', 'Reply on X?');
+  test('X text fits?', 3120, 2600, '$json.valid');
+  js('Invalid X text', 4000, 2640, "return [{json:{error:'Check the length of this X post'}}];");
+  path('X connected?', 'Next X post', 'X text fits?', 'Reply on X?');
+  connect('X text fits?', 'Invalid X text', 1);
+  connect('Invalid X text', 'X receipt');
+  test('X cover?', 3360, 2860, '$json.use_image');
+  connect('Reply on X?', 'X cover?', 1);
+  js('Read X cover', 3580, 2860, cover.xUpload);
+  add('Upload X cover', 'httpRequest', 3800, 2860, {
+    method: 'POST', url: 'https://api.x.com/2/media/upload', authentication: 'genericCredentialType',
+    genericAuthType: 'oAuth2Api', sendBody: true, contentType: 'json', specifyBody: 'json',
+    jsonBody: "={{ { media: $json.media, media_category: 'tweet_image' } }}", options: { timeout: 20000 },
+  }, isolate);
+  js('Attach X cover', 4020, 2860, cover.attach);
+  path('X cover?', 'Read X cover', 'Upload X cover', 'Attach X cover', 'Post to X');
+  connect('X cover?', 'Post to X', 1);
   for (const [index, name] of ['Reply on X', 'Post to X'].entries()) {
     add(name, 'twitter', 3800, 2260 + index * 220, {
       resource: 'tweet', operation: 'create', text: '={{ $json.text }}',
-      additionalFields: index ? {} : { inReplyToStatusId: locator('={{ $json.parent }}') },
+      additionalFields: index ? { attachments: "={{ $json.media_id || '' }}" } : { inReplyToStatusId: locator('={{ $json.parent }}') },
     }, isolate);
-    connect('Reply on X?', name, index);
+    if (!index) connect('Reply on X?', name);
     connect(name, 'X receipt');
   }
   js('X receipt', 4020, 2340, review.receipt);

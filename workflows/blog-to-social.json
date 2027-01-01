@@ -158,6 +158,12 @@
               "name": "X_ACCOUNT",
               "type": "string",
               "value": ""
+            },
+            {
+              "id": "e4681500-3cb4-49bb-8524-8d7695a6f160",
+              "name": "COVER_FOLDER_ID",
+              "type": "string",
+              "value": ""
             }
           ]
         },
@@ -339,7 +345,73 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = $input.first().json;\nif (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {\n  throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');\n}\nif (LLM_PROVIDER === 'free_fallback' && OPENROUTER_MODEL !== 'openrouter/free' &&\n    !/^[\\w.~\\-]+\\/[\\w.\\-]+:free$/.test(OPENROUTER_MODEL)) {\n  throw new Error('Set OPENROUTER_MODEL to openrouter/free or a provider/model:free ID');\n}\nif (!/^-?\\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_CHAT_ID in Config');\nif (!SHEET_ID || !/^[\\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');\nif (!/^https:\\/\\/[a-z0-9.-]+(?::\\d+)?(?:\\/[\\w.-]+)*\\/?$/i.test($input.first().json.WEBHOOK_BASE_URL ?? '')) {\n  throw new Error('Set WEBHOOK_BASE_URL in Config to the public address before /sprout/review');\n}\nconst url = String(link ?? '').trim().split('#')[0];\nif (!/^https:\\/\\/[a-z0-9.-]+\\.[a-z]{2,}(?:\\/[^\\s\\\\]*)?$/i.test(url)) {\n  throw new Error('Paste the public article link starting with https://');\n}\nreturn [{ json: { url, started_at: new Date().toISOString() } }];"
+        "jsCode": "const item = $input.first().json;\nconst media = [item.enclosure, item['media:content'], item.media?.content, item.mediaContent].flat();\nconst feedImages = media.map(value => {\n  const meta = value?.$ ?? value;\n  if (!meta || (meta.type && !/^image\\//i.test(meta.type)) || (meta.medium && meta.medium !== 'image')) return '';\n  return typeof meta === 'string' ? meta : meta.url;\n}).filter(Boolean);\n\nconst { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = $input.first().json;\nif (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {\n  throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');\n}\nif (LLM_PROVIDER === 'free_fallback' && OPENROUTER_MODEL !== 'openrouter/free' &&\n    !/^[\\w.~\\-]+\\/[\\w.\\-]+:free$/.test(OPENROUTER_MODEL)) {\n  throw new Error('Set OPENROUTER_MODEL to openrouter/free or a provider/model:free ID');\n}\nif (!/^-?\\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_CHAT_ID in Config');\nif (!SHEET_ID || !/^[\\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');\nif (!/^https:\\/\\/[a-z0-9.-]+(?::\\d+)?(?:\\/[\\w.-]+)*\\/?$/i.test($input.first().json.WEBHOOK_BASE_URL ?? '')) {\n  throw new Error('Set WEBHOOK_BASE_URL in Config to the public address before /sprout/review');\n}\nconst url = String(link ?? '').trim().split('#')[0];\nif (!/^https:\\/\\/[a-z0-9.-]+\\.[a-z]{2,}(?:\\/[^\\s\\\\]*)?$/i.test(url)) {\n  throw new Error('Paste the public article link starting with https://');\n}\nreturn [{ json: { url, feedImages, started_at: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "d7e033e5-75ef-44d5-8bfa-91e12c5f0062",
+      "name": "Read feed images?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        620,
+        460
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "155538af-6c4b-4c87-83a8-5a78d4cf1005",
+              "leftValue": "={{ $('Grass Learn hourly').isExecuted && !$json['media:content'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "285adf65-4ddd-42b4-8066-4ae139f8c06d",
+      "name": "Read feed images",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        460
+      ],
+      "parameters": {
+        "url": "https://www.grass.io/feed.xml",
+        "options": {
+          "customFields": "media:content"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "7e3496e9-46d3-42e6-8316-e8aff7ad7214",
+      "name": "Match feed item",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        460
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = $('One article').last(1, -1).json;\nconst match = $input.all().find(i => i.json.link === item.link)?.json;\nreturn [{ json: { ...item, 'media:content': match?.['media:content'] ?? item['media:content'] } }];"
       }
     },
     {
@@ -402,6 +474,30 @@
               "skipSelectors": "script,style,noscript,nav,footer,aside,button,svg,form,figure,.ins-article-foot"
             },
             {
+              "key": "ogImage",
+              "cssSelector": "meta[property=\"og:image\"]",
+              "returnValue": "attribute",
+              "attribute": "content"
+            },
+            {
+              "key": "bodyImage",
+              "cssSelector": ".article-body img[src]",
+              "returnValue": "attribute",
+              "attribute": "src"
+            },
+            {
+              "key": "articleImage",
+              "cssSelector": "article img[src]",
+              "returnValue": "attribute",
+              "attribute": "src"
+            },
+            {
+              "key": "mainImage",
+              "cssSelector": "main img[src]",
+              "returnValue": "attribute",
+              "attribute": "src"
+            },
+            {
               "key": "canonical",
               "cssSelector": "link[rel=\"canonical\"]",
               "returnValue": "attribute",
@@ -462,7 +558,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const input = $('Start article').last(0, -1).json;\nconst page = $input.first().json;\nconst clean = s => String(s ?? '').replace(/\\s+/g, ' ').trim();\nconst title = clean(page.headline || page.ogTitle || page.pageTitle);\nconst body = clean(page.grassBody || page.articleBody || page.mainBody);\nif (!title || body.length < 80) throw new Error('Sprout could not read this article. Check the link and the page layout.');\nconst origin = input.url.match(/^https:\\/\\/[^/]+/i)[0];\nlet canonical = clean(page.canonical).split('#')[0];\nif (/^\\/(?!\\/)/.test(canonical)) canonical = origin + canonical;\nconst url = /^https:\\/\\/[a-z0-9.-]+\\.[a-z]{2,}(?:\\/[^\\s\\\\]*)?$/i.test(canonical) ? canonical : input.url;\nconst published = clean(page.published || page.time || page.grassDate).replace(/^Published\\s+/i, '');\nreturn [{ json: {\n  started_at: input.started_at,\n  article: { url, title: title.slice(0, 350), published: published || null,\n    body: Array.from(body).slice(0, 12000).join('') }\n} }];"
+        "jsCode": "const input = $('Start article').last(0, -1).json;\nconst page = $input.first().json;\nconst clean = s => String(s ?? '').replace(/\\s+/g, ' ').trim();\nconst title = clean(page.headline || page.ogTitle || page.pageTitle);\nconst body = clean(page.grassBody || page.articleBody || page.mainBody);\nif (!title || body.length < 80) throw new Error('Sprout could not read this article. Check the link and the page layout.');\nconst origin = input.url.match(/^https:\\/\\/[^/]+/i)[0];\nlet canonical = clean(page.canonical).split('#')[0];\nif (/^\\/(?!\\/)/.test(canonical)) canonical = origin + canonical;\nconst url = /^https:\\/\\/[a-z0-9.-]+\\.[a-z]{2,}(?:\\/[^\\s\\\\]*)?$/i.test(canonical) ? canonical : input.url;\n\n// The n8n sandbox may omit URL. Resolve relative image paths against the fetched page.\nfunction source(value) {\n  if (typeof value !== 'string') return '';\n  let path = value.trim().replaceAll('&amp;', '&');\n  if (!path || /[\\s\\\\<>\"\\x00-\\x1f]/.test(path) || /^[?#]/.test(path)) return '';\n  if (path.startsWith('//')) path = 'https:' + path;\n  if (!/^[a-z][\\w+.-]*:/i.test(path)) {\n    const base = input.url.split('?')[0];\n    path = path.startsWith('/') ? origin + path : (base === origin ? origin + '/' : base.slice(0, base.lastIndexOf('/') + 1)) + path;\n  }\n  const match = path.match(/^https:\\/\\/([a-z0-9.-]+\\.[a-z]{2,})(\\/[^#]*)?/i);\n  if (!match || match[0] !== path.split('#')[0] || /\\.(?:local|internal|localhost)$/i.test(match[1])) return '';\n  const [file, ...query] = (match[2] || '/').split('?');\n  const parts = [];\n  for (const part of file.split('/')) {\n    if (part === '..') parts.pop();\n    else if (part && part !== '.') parts.push(part);\n  }\n  return 'https://' + match[1] + '/' + parts.join('/') + (query.length ? '?' + query.join('?') : '');\n}\nconst image_url = [...(input.feedImages ?? []), page.ogImage, page.bodyImage, page.articleImage, page.mainImage]\n  .flat().map(source).find(Boolean) ?? '';\n\nconst published = clean(page.published || page.time || page.grassDate).replace(/^Published\\s+/i, '');\nreturn [{ json: {\n  started_at: input.started_at, image_url,\n  article: { url, title: title.slice(0, 350), published: published || null,\n    body: Array.from(body).slice(0, 12000).join('') }\n} }];"
       }
     },
     {
@@ -1122,7 +1218,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const { article, started_at } = $('Clean article').last(0, -1).json;\nconst { drafts, issues, llm_retries, llm_provider, quality_passed_first_try } = $('Quality check').last(0, -1).json;\nconst { review_token } = $input.first().json;\nif (!/^[a-f0-9]{64}$/.test(review_token)) throw new Error('Could not make a private review link');\n// Keep the same announcement where possible and reserve space for the source link.\nconst announcement = drafts.discord_announcement;\nlet telegram_post = announcement;\nif (Array.from(announcement).length >= 1000 || !announcement.trimEnd().endsWith(article.url)) {\n  const space = 999 - Array.from(article.url).length - 2;\n  if (space < 1) throw new Error('The article link is too long for a Telegram post');\n  const copy = Array.from(announcement.replaceAll(article.url, '').trim());\n  const short = copy.length > space ? copy.slice(0, space - 1).join('').trimEnd() + '…' : copy.join('');\n  telegram_post = short + '\\n\\n' + article.url;\n}\nconst row = {\n  draft_id: 'd' + $execution.id + '_' + ($runIndex + 1), review_token, article_title: article.title,\n  article_url: article.url, started_at, created_at: new Date().toISOString(),\n  ...drafts, x_thread: JSON.stringify(drafts.x_thread), telegram_post,\n  issues: issues.join('\\n'), llm_retries, llm_provider, quality_passed_first_try, rejected_at: '', x_ids: '[]'\n};\nfor (const key of ['discord', 'linkedin', 'telegram', 'x']) {\n  row[key + '_status'] = 'not_posted';\n  row[key + '_link'] = '';\n}\nreturn [{ json: row }];"
+        "jsCode": "const { article, started_at, image_url = '' } = $('Clean article').last(0, -1).json;\nconst { drafts, issues, llm_retries, llm_provider, quality_passed_first_try } = $('Quality check').last(0, -1).json;\nconst { review_token } = $input.first().json;\nif (!/^[a-f0-9]{64}$/.test(review_token)) throw new Error('Could not make a private review link');\n// Keep the same announcement where possible and reserve space for the source link.\nconst announcement = drafts.discord_announcement;\nlet telegram_post = announcement;\nif (Array.from(announcement).length >= 1000 || !announcement.trimEnd().endsWith(article.url)) {\n  const space = 999 - Array.from(article.url).length - 2;\n  if (space < 1) throw new Error('The article link is too long for a Telegram post');\n  const copy = Array.from(announcement.replaceAll(article.url, '').trim());\n  const short = copy.length > space ? copy.slice(0, space - 1).join('').trimEnd() + '…' : copy.join('');\n  telegram_post = short + '\\n\\n' + article.url;\n}\nconst row = {\n  draft_id: 'd' + $execution.id + '_' + ($runIndex + 1), review_token, article_title: article.title,\n  article_url: article.url, image_url, started_at, created_at: new Date().toISOString(),\n  ...drafts, x_thread: JSON.stringify(drafts.x_thread), telegram_post,\n  issues: issues.join('\\n'), llm_retries, llm_provider, quality_passed_first_try, rejected_at: '', x_ids: '[]'\n};\nfor (const key of ['discord', 'linkedin', 'telegram', 'x']) {\n  row[key + '_status'] = 'not_posted';\n  row[key + '_link'] = '';\n}\nreturn [{ json: row }];"
       }
     },
     {
@@ -1131,7 +1227,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.7,
       "position": [
-        4680,
+        6000,
         0
       ],
       "parameters": {
@@ -1167,7 +1263,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        4900,
+        6220,
         0
       ],
       "parameters": {
@@ -1181,7 +1277,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        5120,
+        6440,
         0
       ],
       "parameters": {
@@ -1194,6 +1290,174 @@
           "appendAttribution": false,
           "disable_web_page_preview": true
         }
+      }
+    },
+    {
+      "id": "b18887ca-d0d6-43ba-86b3-de65c53551e1",
+      "name": "Save the original cover",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        5480,
+        -540
+      ],
+      "parameters": {
+        "width": 1180,
+        "height": 180,
+        "color": 5,
+        "content": "## Save the original cover\nSprout keeps one private copy in Google Drive. If the picture is missing, Sprout saves the text and a note in Drafts."
+      }
+    },
+    {
+      "id": "1ed075cb-3c67-4d2b-8962-17483090b65f",
+      "name": "Cover found?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        4680,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "8d0bcb50-86bb-41c1-8117-1a525c2036d0",
+              "leftValue": "={{ !!$json.image_url && !!$('Config').first().json.COVER_FOLDER_ID }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "ee60e845-0927-4f23-8f18-ecaf0c1d53a2",
+      "name": "Download blog cover",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        4900,
+        240
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $json.image_url }}",
+        "options": {
+          "timeout": 15000,
+          "response": {
+            "response": {
+              "responseFormat": "file",
+              "outputPropertyName": "cover"
+            }
+          }
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "851df109-2ceb-4085-82e6-f12a48a4ce0a",
+      "name": "Check cover file",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5120,
+        240
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "async function readImage() {\n  try {\n    if (!$input.first().binary?.cover) return null;\n    const bytes = await this.helpers.getBinaryDataBuffer(0, 'cover');\n    if (!bytes.length || bytes.length > 5 * 1024 * 1024) return null;\n    const magic = bytes.subarray(0, 12).toString('hex');\n    const ext = magic.startsWith('ffd8ff') ? 'jpg' : magic.startsWith('89504e470d0a1a0a') ? 'png' :\n      /^52494646.{8}57454250/.test(magic) ? 'webp' : /^47494638(37|39)61/.test(magic) ? 'gif' : '';\n    if (!ext) return null;\n    const mimeType = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);\n    return { bytes, binary: { cover: { ...$input.first().binary.cover, mimeType, fileName: 'cover.' + ext } } };\n  } catch { return null; }\n}\n\nreturn readImage.call(this).then(file => file ?\n  [{ json: { valid: true }, binary: file.binary }] : [{ json: { valid: false } }]);"
+      }
+    },
+    {
+      "id": "81840cdd-c918-4a7e-81cd-458df2568545",
+      "name": "Usable image?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        5340,
+        240
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "6119011b-120c-42d3-8f01-10029a26751a",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4894de50-8a71-4e2c-8335-69b912e5c3a1",
+      "name": "Keep cover",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        5560,
+        240
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "upload",
+        "inputDataFieldName": "cover",
+        "name": "={{ $('Draft row').last(0, -1).json.draft_id + '_' + $binary.cover.fileName }}",
+        "driveId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "My Drive"
+        },
+        "folderId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $('Config').first().json.COVER_FOLDER_ID }}"
+        },
+        "options": {
+          "simplifyOutput": true
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "4d730898-e186-4620-84d8-a327ba2090df",
+      "name": "Cover details",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        5780,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const draft = $('Draft row').last(0, -1).json;\nconst result = $input.first().json;\nconst image_file_id = !result.error && result.id && /^[\\w-]+$/.test(result.id) ? result.id : '';\nconst image_note = image_file_id ? 'Cover saved' : !draft.image_url ? 'No image found. Text only.' :\n  'Could not save the cover. Text only.';\nreturn [{ json: { ...draft, image_file_id, image_note } }];"
       }
     },
     {
@@ -1457,7 +1721,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const config = $('Config').first().json;\nconst labels = { discord: 'Discord', linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X' };\nconst channels = Object.keys(labels);\nconst available = row => row.rejected_at ? [] : channels.filter(key =>\n  ['not_posted', 'failed'].includes(row[key + '_status']));\nconst escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\nconst reviewURL = () => config.WEBHOOK_BASE_URL.replace(/\\/$/, '') + '/sprout/review';\nconst privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draft_id) +\n  '&token=' + encodeURIComponent(row.review_token);\n\nconst { submit, form, draft_id } = $('Read request').first().json;\nconst rows = $input.all().map(item => item.json).filter(r => r.draft_id === draft_id);\nconst row = rows[0];\nif (rows.length !== 1 || !row.review_token || row.review_token !== form.token) {\n  return [{ json: { view: 'denied', status: 403 } }];\n}\nconst remaining = available(row);\nif (!submit || !remaining.length) return [{ json: { view: 'review', row } }];\nconst decided_at = new Date().toISOString();\nif (form.decision === 'reject') {\n  const reason = typeof form.reason === 'string' ? form.reason.trim().slice(0, 500) : '';\n  return [{ json: { row, decision: 'rejected', decided_at, reason } }];\n}\nconst selected = channels.filter(key => form[key] === 'yes');\nif (form.decision !== 'approve' || !selected.length || selected.some(key => !remaining.includes(key))) {\n  return [{ json: { view: 'review', row, status: 409 } }];\n}\nreturn [{ json: { row, decision: 'approved', decided_at, selected } }];"
+        "jsCode": "const config = $('Config').first().json;\nconst labels = { discord: 'Discord', linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X' };\nconst channels = Object.keys(labels);\nconst available = row => row.rejected_at ? [] : channels.filter(key =>\n  ['not_posted', 'failed'].includes(row[key + '_status']));\nconst escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\nconst reviewURL = () => config.WEBHOOK_BASE_URL.replace(/\\/$/, '') + '/sprout/review';\nconst privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draft_id) +\n  '&token=' + encodeURIComponent(row.review_token);\n\nconst { submit, form, draft_id } = $('Read request').first().json;\nconst rows = $input.all().map(item => item.json).filter(r => r.draft_id === draft_id);\nconst row = rows[0];\nif (rows.length !== 1 || !row.review_token || row.review_token !== form.token) {\n  return [{ json: { view: 'denied', status: 403 } }];\n}\nconst remaining = available(row);\nif (!submit || !remaining.length) return [{ json: { view: 'review', row } }];\nconst decided_at = new Date().toISOString();\nif (form.decision === 'reject') {\n  const reason = typeof form.reason === 'string' ? form.reason.trim().slice(0, 500) : '';\n  return [{ json: { row, decision: 'rejected', decided_at, reason } }];\n}\nconst selected = channels.filter(key => form[key] === 'yes');\nif (form.decision !== 'approve' || !selected.length || selected.some(key => !remaining.includes(key))) {\n  return [{ json: { view: 'review', row, status: 409 } }];\n}\n// A missing preview must never result in an unseen attachment.\nconst withImage = selected.filter(key => row.image_file_id && form.preview === row.image_file_id &&\n  form.remove_image !== 'yes' && form['remove_' + key] !== 'yes');\nconst previewMissing = !!row.image_file_id && form.preview !== row.image_file_id;\nreturn [{ json: { row, decision: 'approved', decided_at, selected, withImage, previewMissing } }];"
       }
     },
     {
@@ -1526,6 +1790,78 @@
           "combinator": "and"
         },
         "options": {}
+      }
+    },
+    {
+      "id": "fb3b8d82-53dc-429a-854d-3f707e016a53",
+      "name": "Need saved cover?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1540,
+        1760
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "03451f68-e157-45a1-86f7-0c547636e052",
+              "leftValue": "={{ !!$json.row?.image_file_id && ($json.view === 'review' || !!$json.withImage?.length) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "2285f5ec-4590-40c1-86b3-8df0a1e6382f",
+      "name": "Open saved cover",
+      "type": "n8n-nodes-base.googleDrive",
+      "typeVersion": 3,
+      "position": [
+        1760,
+        1760
+      ],
+      "parameters": {
+        "resource": "file",
+        "operation": "download",
+        "fileId": {
+          "__rl": true,
+          "mode": "id",
+          "value": "={{ $json.row.image_file_id }}"
+        },
+        "options": {
+          "binaryPropertyName": "cover"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "41e75762-e9e0-431f-8797-b45eccf42a08",
+      "name": "Prepare cover",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1980,
+        1760
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "async function readImage() {\n  try {\n    if (!$input.first().binary?.cover) return null;\n    const bytes = await this.helpers.getBinaryDataBuffer(0, 'cover');\n    if (!bytes.length || bytes.length > 5 * 1024 * 1024) return null;\n    const magic = bytes.subarray(0, 12).toString('hex');\n    const ext = magic.startsWith('ffd8ff') ? 'jpg' : magic.startsWith('89504e470d0a1a0a') ? 'png' :\n      /^52494646.{8}57454250/.test(magic) ? 'webp' : /^47494638(37|39)61/.test(magic) ? 'gif' : '';\n    if (!ext) return null;\n    const mimeType = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);\n    return { bytes, binary: { cover: { ...$input.first().binary.cover, mimeType, fileName: 'cover.' + ext } } };\n  } catch { return null; }\n}\n\nconst checked = $('Check review').first().json;\nreturn readImage.call(this).then(file => {\n  if (!file) return [{ json: { ...checked, image_error: true } }];\n  if (checked.view === 'review') {\n    const preview = 'data:' + file.binary.cover.mimeType + ';base64,' + file.bytes.toString('base64');\n    return [{ json: { ...checked, preview } }];\n  }\n  return [{ json: checked, binary: file.binary }];\n});"
       }
     },
     {
@@ -1606,7 +1942,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const config = $('Config').first().json;\nconst labels = { discord: 'Discord', linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X' };\nconst channels = Object.keys(labels);\nconst available = row => row.rejected_at ? [] : channels.filter(key =>\n  ['not_posted', 'failed'].includes(row[key + '_status']));\nconst escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\nconst reviewURL = () => config.WEBHOOK_BASE_URL.replace(/\\/$/, '') + '/sprout/review';\nconst privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draft_id) +\n  '&token=' + encodeURIComponent(row.review_token);\n\nconst { row, selected } = $input.first().json;\nreturn selected.map(channel => ({ json: {\n  channel, draft_id: row.draft_id,\n  text: channel === 'telegram' ? escape(row.telegram_post) :\n    channel === 'discord' ? row.discord_announcement : channel === 'linkedin' ? row.linkedin_post : row.x_thread\n} }));"
+        "jsCode": "const config = $('Config').first().json;\nconst labels = { discord: 'Discord', linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X' };\nconst channels = Object.keys(labels);\nconst available = row => row.rejected_at ? [] : channels.filter(key =>\n  ['not_posted', 'failed'].includes(row[key + '_status']));\nconst escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\nconst reviewURL = () => config.WEBHOOK_BASE_URL.replace(/\\/$/, '') + '/sprout/review';\nconst privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draft_id) +\n  '&token=' + encodeURIComponent(row.review_token);\n\nconst { row, selected, withImage = [], image_error, previewMissing } = $input.first().json;\nreturn selected.map(channel => {\n  const use = withImage.includes(channel) && !!$input.first().binary?.cover;\n  const image_note = !row.image_file_id ? 'Text only' : use ? 'With cover' :\n    previewMissing || (image_error && withImage.includes(channel)) ? 'Cover unavailable. Text only.' : 'Text only by request';\n  const text = channel === 'telegram' ? escape(row.telegram_post) :\n    channel === 'discord' ? row.discord_announcement : channel === 'linkedin' ? row.linkedin_post : row.x_thread;\n  return { json: { channel, draft_id: row.draft_id, text, image_note, use_image: use,\n    long_caption: channel === 'telegram' && row.telegram_post.length > 1024 },\n    ...(use ? {binary: $input.first().binary} : {}) };\n});"
       }
     },
     {
@@ -1780,6 +2116,75 @@
       "alwaysOutputData": true
     },
     {
+      "id": "4f7d2db0-a92f-4c9d-8ac6-d5d0e8710b07",
+      "name": "Discord cover?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3100,
+        1380
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "25468bc6-2854-481e-8779-e48ef38b5abc",
+              "leftValue": "={{ $json.use_image }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "fa072a73-6579-4877-8db7-787377b2780b",
+      "name": "Post Discord cover",
+      "type": "n8n-nodes-base.discord",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        1160
+      ],
+      "parameters": {
+        "authentication": "webhook",
+        "operation": "sendLegacy",
+        "content": "={{ $json.text }}",
+        "options": {
+          "wait": true
+        },
+        "embeds": {
+          "values": [
+            {
+              "inputMethod": "fields",
+              "image": "={{ 'attachment://' + $binary.cover.fileName }}"
+            }
+          ]
+        },
+        "files": {
+          "values": [
+            {
+              "inputFieldName": "cover"
+            }
+          ]
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
       "id": "c8d09cba-503c-4c64-82e4-6caf24499ccc",
       "name": "Post to LinkedIn",
       "type": "n8n-nodes-base.linkedIn",
@@ -1795,7 +2200,8 @@
         "postAs": "person",
         "person": "={{ $('Config').first().json.LINKEDIN_PERSON_ID }}",
         "text": "={{ $json.text }}",
-        "shareMediaCategory": "NONE",
+        "shareMediaCategory": "={{ $json.use_image ? 'IMAGE' : 'NONE' }}",
+        "binaryPropertyName": "cover",
         "additionalFields": {}
       },
       "onError": "continueRegularOutput",
@@ -1825,6 +2231,111 @@
       "alwaysOutputData": true
     },
     {
+      "id": "b132a871-39da-4d05-8599-57df143cf320",
+      "name": "Telegram cover?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3120,
+        1820
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ae3b8f87-2ba5-49c9-8bc4-53dd96e4f1fa",
+              "leftValue": "={{ $json.use_image }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e780fefa-e00e-4b18-8afb-13d0fa961efa",
+      "name": "Send Telegram photo",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        3580,
+        1820
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendPhoto",
+        "chatId": "={{ $('Config').first().json.TELEGRAM_CHANNEL_ID }}",
+        "binaryData": true,
+        "binaryPropertyName": "cover",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "caption": "={{ $json.long_caption ? 'Read the announcement below.' : $json.text }}"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "8fbd6a00-0f2d-4a8f-86fa-3e764ac78815",
+      "name": "Send full text?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3800,
+        1820
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "4dd779c5-c474-4637-8c4a-0305a85e19f7",
+              "leftValue": "={{ !$json.error && !!($json.result?.message_id || $json.message_id) && $('One channel').last(1, -1).json.long_caption }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "8bc00e12-0868-4f25-823b-1e09f9159c92",
+      "name": "Full announcement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4020,
+        1820
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{json: {text: $('One channel').last(1, -1).json.text}}];"
+      }
+    },
+    {
       "id": "8d45d4d4-57f4-4cdb-840e-b1a2453cdd32",
       "name": "Queue row",
       "type": "n8n-nodes-base.code",
@@ -1835,7 +2346,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const { row } = $('Check review').first().json;\nreturn [{ json: { draft_id: row.draft_id, date: new Date().toISOString(),\n  article_url: row.article_url, channel: 'X', content: row.x_thread, status: 'ready' } }];"
+        "jsCode": "const { row } = $('Check review').first().json;\nreturn [{ json: { draft_id: row.draft_id, date: new Date().toISOString(),\n  article_url: row.article_url, image_url: $input.first().json.use_image ? row.image_url : '',\n  image_file_id: $input.first().json.use_image ? row.image_file_id : '', channel: 'X', content: row.x_thread, status: 'ready' } }];"
       }
     },
     {
@@ -1887,7 +2398,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const { row } = $('Check review').first().json;\nconst ids = JSON.parse($input.first().json.x_ids || row.x_ids || '[]');\nconst thread = JSON.parse(row.x_thread);\nreturn [{ json: { text: thread[ids.length], ids, parent: ids.at(-1) || '', total: thread.length } }];"
+        "jsCode": "const { row } = $('Check review').first().json;\nconst ids = JSON.parse($input.first().json.x_ids || row.x_ids || '[]');\nconst thread = JSON.parse(row.x_thread);\nconst job = $input.first();\nconst use_image = !ids.length && !!job.binary?.cover;\nconst text = String(thread[ids.length] ?? '');\nconst valid = !!text.trim() && Array.from(text).length <= 280;\nreturn [{ json: { text, ids, parent: ids.at(-1) || '', total: thread.length, use_image, valid,\n  image_note: job.json.image_note || row.x_image_note }, ...(use_image ? {binary:job.binary} : {}) }];"
       }
     },
     {
@@ -1922,6 +2433,141 @@
           "combinator": "and"
         },
         "options": {}
+      }
+    },
+    {
+      "id": "0b938db9-1772-468a-8e56-bcf4d6e4bf0e",
+      "name": "X text fits?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3120,
+        2600
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "79b4878a-3ca2-4ebb-8457-0ca214e9f807",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "907ad0c8-dd5a-4326-850c-ae9272239b29",
+      "name": "Invalid X text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4000,
+        2640
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "return [{json:{error:'Check the length of this X post'}}];"
+      }
+    },
+    {
+      "id": "977c9640-47c5-4127-8410-c6742a67020b",
+      "name": "X cover?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        3360,
+        2860
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "0b39fec4-8942-4c74-8dd0-5a4ff3bcdaa5",
+              "leftValue": "={{ $json.use_image }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e9aa8e58-099d-45e4-8fa5-d341b2549f97",
+      "name": "Read X cover",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3580,
+        2860
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "async function readImage() {\n  try {\n    if (!$input.first().binary?.cover) return null;\n    const bytes = await this.helpers.getBinaryDataBuffer(0, 'cover');\n    if (!bytes.length || bytes.length > 5 * 1024 * 1024) return null;\n    const magic = bytes.subarray(0, 12).toString('hex');\n    const ext = magic.startsWith('ffd8ff') ? 'jpg' : magic.startsWith('89504e470d0a1a0a') ? 'png' :\n      /^52494646.{8}57454250/.test(magic) ? 'webp' : /^47494638(37|39)61/.test(magic) ? 'gif' : '';\n    if (!ext) return null;\n    const mimeType = 'image/' + (ext === 'jpg' ? 'jpeg' : ext);\n    return { bytes, binary: { cover: { ...$input.first().binary.cover, mimeType, fileName: 'cover.' + ext } } };\n  } catch { return null; }\n}\n\nreturn readImage.call(this).then(file => [{json: { media: file?.bytes.toString('base64') || '' }}]);"
+      }
+    },
+    {
+      "id": "3615cf12-1e0f-4fc0-80d8-97937949d93a",
+      "name": "Upload X cover",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        3800,
+        2860
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.x.com/2/media/upload",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "oAuth2Api",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ { media: $json.media, media_category: 'tweet_image' } }}",
+        "options": {
+          "timeout": 20000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "id": "cfde66d5-6322-4100-8fc3-8ba0352c14cb",
+      "name": "Attach X cover",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4020,
+        2860
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const item = $('Next X post').last(0, -1).json;\nconst answer = $input.first().json;\nconst id = answer.data?.id;\nreturn [{ json: { ...item, media_id: !answer.error && /^\\d+$/.test(id) ? String(id) : '' } }];"
       }
     },
     {
@@ -1961,7 +2607,9 @@
         "resource": "tweet",
         "operation": "create",
         "text": "={{ $json.text }}",
-        "additionalFields": {}
+        "additionalFields": {
+          "attachments": "={{ $json.media_id || '' }}"
+        }
       },
       "onError": "continueRegularOutput",
       "alwaysOutputData": true
@@ -1977,7 +2625,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const { ids, total } = $('Next X post').last(0, -1).json;\nconst response = $input.first().json;\nconst id = response.data?.id ?? response.id;\nconst ok = !response.error && /^\\d+$/.test(id);\nconst saved = ok ? [...ids, String(id)] : ids;\nreturn [{ json: { x_ids: JSON.stringify(saved), more: ok && saved.length < total,\n  complete: ok && saved.length === total, first: saved[0] || '' } }];"
+        "jsCode": "const { ids, total, valid, use_image, image_note } = $('Next X post').last(0, -1).json;\nconst response = $input.first().json;\nconst id = response.data?.id ?? response.id;\nconst ok = !response.error && /^\\d+$/.test(id);\nconst saved = ok ? [...ids, String(id)] : ids;\nconst missed = valid && use_image && !$('Attach X cover').last(0, -1).json.media_id;\nreturn [{ json: { image_note: missed ? 'Upload failed. Text only.' : image_note, x_ids: JSON.stringify(saved), more: ok && saved.length < total,\n  complete: ok && saved.length === total, first: saved[0] || '' } }];"
       }
     },
     {
@@ -2025,7 +2673,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const config = $('Config').first().json;\nconst labels = { discord: 'Discord', linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X' };\nconst channels = Object.keys(labels);\nconst available = row => row.rejected_at ? [] : channels.filter(key =>\n  ['not_posted', 'failed'].includes(row[key + '_status']));\nconst escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\nconst reviewURL = () => config.WEBHOOK_BASE_URL.replace(/\\/$/, '') + '/sprout/review';\nconst privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draft_id) +\n  '&token=' + encodeURIComponent(row.review_token);\n\nconst { channel, draft_id } = $('One channel').last(1, -1).json;\nconst result = $input.first().json;\nlet link = '';\nlet queued = false;\nconst patch = { draft_id };\nif (!result.error) {\n  if (channel === 'discord') {\n    const server = result.guild_id || config.DISCORD_SERVER_ID;\n    if ([server, result.channel_id, result.id].every(n => /^\\d+$/.test(n))) {\n      link = 'https://discord.com/channels/' + [server, result.channel_id, result.id].join('/');\n    }\n  }\n  if (channel === 'linkedin' && /^urn:li:(?:share|ugcPost|activity):\\d+$/.test(result.urn)) {\n    link = 'https://www.linkedin.com/feed/update/' + result.urn;\n  }\n  if (channel === 'telegram') {\n    const msg = result.result ?? result;\n    const chat = msg.chat?.id ?? config.TELEGRAM_CHANNEL_ID;\n    const username = msg.chat?.username;\n    const path = /^[a-z0-9_]+$/i.test(username || '') ? username :\n      /^-100\\d+$/.test(chat) ? 'c/' + String(chat).slice(4) : '';\n    if (path && /^\\d+$/.test(msg.message_id)) link = 'https://t.me/' + path + '/' + msg.message_id;\n  }\n  if (channel === 'x') {\n    queued = result.status === 'ready' && result.draft_id === draft_id;\n    if (result.x_ids) patch.x_ids = result.x_ids;\n    if (result.complete && /^\\d+$/.test(result.first)) link = 'https://x.com/i/status/' + result.first;\n  }\n}\npatch[channel + '_status'] = queued ? 'queued' : link ? 'posted' : 'failed';\npatch[channel + '_link'] = link;\nreturn [{ json: patch }];"
+        "jsCode": "const config = $('Config').first().json;\nconst labels = { discord: 'Discord', linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X' };\nconst channels = Object.keys(labels);\nconst available = row => row.rejected_at ? [] : channels.filter(key =>\n  ['not_posted', 'failed'].includes(row[key + '_status']));\nconst escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\nconst reviewURL = () => config.WEBHOOK_BASE_URL.replace(/\\/$/, '') + '/sprout/review';\nconst privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draft_id) +\n  '&token=' + encodeURIComponent(row.review_token);\n\nconst { channel, draft_id, image_note } = $('One channel').last(1, -1).json;\nconst result = $input.first().json;\nlet link = '';\nlet queued = false;\nconst patch = { draft_id };\nif (!result.error) {\n  if (channel === 'discord') {\n    const server = result.guild_id || config.DISCORD_SERVER_ID;\n    if ([server, result.channel_id, result.id].every(n => /^\\d+$/.test(n))) {\n      link = 'https://discord.com/channels/' + [server, result.channel_id, result.id].join('/');\n    }\n  }\n  if (channel === 'linkedin' && /^urn:li:(?:share|ugcPost|activity):\\d+$/.test(result.urn)) {\n    link = 'https://www.linkedin.com/feed/update/' + result.urn;\n  }\n  if (channel === 'telegram') {\n    const msg = result.result ?? result;\n    const chat = msg.chat?.id ?? config.TELEGRAM_CHANNEL_ID;\n    const username = msg.chat?.username;\n    const path = /^[a-z0-9_]+$/i.test(username || '') ? username :\n      /^-100\\d+$/.test(chat) ? 'c/' + String(chat).slice(4) : '';\n    if (path && /^\\d+$/.test(msg.message_id)) link = 'https://t.me/' + path + '/' + msg.message_id;\n  }\n  if (channel === 'x') {\n    queued = result.status === 'ready' && result.draft_id === draft_id;\n    if (result.x_ids) patch.x_ids = result.x_ids;\n    if (result.complete && /^\\d+$/.test(result.first)) link = 'https://x.com/i/status/' + result.first;\n  }\n}\npatch[channel + '_status'] = queued ? 'queued' : link ? 'posted' : 'failed';\npatch[channel + '_link'] = link;\nif (image_note) patch[channel + '_image_note'] = channel === 'x' && result.image_note ? result.image_note : image_note;\nreturn [{ json: patch }];"
       }
     },
     {
@@ -2156,7 +2804,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const config = $('Config').first().json;\nconst labels = { discord: 'Discord', linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X' };\nconst channels = Object.keys(labels);\nconst available = row => row.rejected_at ? [] : channels.filter(key =>\n  ['not_posted', 'failed'].includes(row[key + '_status']));\nconst escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\nconst reviewURL = () => config.WEBHOOK_BASE_URL.replace(/\\/$/, '') + '/sprout/review';\nconst privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draft_id) +\n  '&token=' + encodeURIComponent(row.review_token);\n\nconst data = $input.first().json;\nconst { view, row } = data;\nconst status = view === 'dashboard' ? 200 : data.status ?? 200;\nconst reopen = r => '<a class=\"open\" href=\"' + escape(privateLink(r)) + '\">Review drafts</a>';\nconst hint = text => '<p class=\"hint\">' + escape(text) + '</p>';\nlet title = 'This link is private';\nlet body = hint('Open the full link from Sprout or ask the reviewer for access.');\nif (view === 'dashboard') {\n  title = 'Recent drafts';\n  const rows = $input.all().map(i => i.json).filter(r => r.draft_id && r.review_token)\n    .sort((a,b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 50);\n  body = rows.length ? rows.map(r => {\n    const names = available(r).map(key => labels[key]);\n    const info = r.rejected_at ? 'Rejected' : names.length ? 'Available for ' + names.join(', ') :\n      r.x_status === 'queued' ? 'X is in Publish Queue' : 'Posted everywhere';\n    return '<article><small>' + escape(String(r.created_at).slice(0,10).replaceAll('-', '/')) +\n      '</small><h2>' + escape(r.article_title) + '</h2>' + hint(info) + reopen(r) + '</article>';\n  }).join('') : hint('Your first draft will appear here.');\n}\nif (view === 'review') {\n  title = row.article_title;\n  const keys = available(row);\n  if (row.rejected_at) body = hint('This draft was rejected. Nothing else will be posted.');\n  else if (channels.every(key => row[key + '_status'] === 'posted')) {\n    body = hint('This draft has been posted everywhere');\n  } else if (!keys.length) {\n    body = hint(row.x_status === 'queued' ? 'X is in Publish Queue. All other posts are out.' : 'Check the status in Drafts.');\n  } else {\n    const copies = { discord: row.discord_announcement, linkedin: row.linkedin_post, telegram: row.telegram_post };\n    const hidden = (name, value) => '<input type=\"hidden\" name=\"' + name + '\" value=\"' + escape(value) + '\">';\n    body = (status === 409 ? hint('Check the latest drafts and choose at least one available channel.') : '') +\n      '<p class=\"intro\">' + escape(row.summary_for_reviewer) + '</p>' +\n      (/^https:\\/\\//i.test(row.article_url) ? '<a target=\"_blank\" rel=\"noreferrer\" href=\"' +\n        escape(row.article_url) + '\">Read the article</a>' : '') +\n      (row.issues ? '<aside><strong>Check before you approve</strong><div class=\"copy\">' + escape(row.issues) + '</div></aside>' : '') +\n      '<form method=\"post\" action=\"' + escape(reviewURL()) + '\">' +\n      hidden('draft', row.draft_id) + hidden('token', row.review_token) +\n      '<h2>Where would you like to share this?</h2>' + hint('Choose what to send now. You can come back for the rest.') +\n      keys.map(key => {\n        const retry = row[key + '_status'] === 'failed' ? hint('The last attempt failed. Check the channel before trying again.') : '';\n        const queue = key === 'x' && !config.X_ACCOUNT?.trim() ? hint('Save this thread in Publish Queue for you to post later.') : '';\n        const copy = key === 'x' ? '<ol>' + JSON.parse(row.x_thread).map(post => '<li>' + escape(post) + '</li>').join('') + '</ol>' :\n          '<div class=\"copy\">' + escape(copies[key]) + '</div>';\n        return '<article><label><input type=\"checkbox\" name=\"' + key + '\" value=\"yes\">' + labels[key] +\n          '</label>' + retry + queue + copy + '</article>';\n      }).join('') +\n      '<div class=\"actions\"><span aria-live=\"polite\" id=\"count\">None selected</span>' +\n      '<button id=\"approve\" name=\"decision\" value=\"approve\" disabled>Approve</button></div>' +\n      '<section><h2>Reject the remaining drafts</h2>' + hint('This closes the review. Posts already sent will stay up.') +\n      '<label for=\"reason\">Reason (optional)</label><textarea name=\"reason\" id=\"reason\" rows=\"2\" maxlength=\"500\"></textarea>' +\n      '<button class=\"reject\" name=\"decision\" value=\"reject\">Reject</button></section></form>' +\n      '<script>const form=document.querySelector(\"form\"), approve=document.getElementById(\"approve\");' +\n      'function update(){const n=form.querySelectorAll(\"input:checked\").length;approve.disabled=n===0;' +\n      'document.getElementById(\"count\").textContent=n?n+\" selected\":\"None selected\"}' +\n      'form.addEventListener(\"change\",update);window.addEventListener(\"pageshow\",update);update();' +\n      'let busy=false;form.addEventListener(\"submit\",event=>{if(busy)event.preventDefault();busy=true})</script>';\n  }\n}\nif (view === 'result') {\n  const log = $('Decision row').first().json;\n  title = log.decision === 'rejected' ? 'Review closed' : 'Your results';\n  body = log.decision === 'rejected' ? hint('Sprout saved your decision. No new posts went out.') :\n    [['Posted', log.channels_posted], ['Saved in Publish Queue', log.channels_queued], ['Failed', log.channels_failed]]\n      .filter(([,names]) => names).map(([heading,names]) => '<article><small>' + heading +\n        '</small><h2>' + escape(names) + '</h2></article>').join('') +\n    (log.save_warning ? hint(log.save_warning) : reopen($('Check review').first().json.row));\n}\nconst css = \"*{box-sizing:border-box}\\nbody{margin:0;background:#f6f7f1;color:#142e27;font:17px/1.55 system-ui,sans-serif}\\nmain{max-width:740px;padding:32px 20px 80px;margin:auto;overflow-wrap:anywhere}\\nheader,.actions,label{display:flex;align-items:center;gap:12px}\\nheader,.actions{justify-content:space-between}\\nheader{border-bottom:1px solid #ced7cc;padding-bottom:18px}\\nb,h1,h2{font-family:Georgia,serif;line-height:1.15}\\nb{font-size:28px}\\nb:before{content:\\\"\\\";display:inline-block;background:#4b8554;border-radius:100% 0;width:18px;height:22px;margin-right:8px}\\nsmall{font:600 12px system-ui;letter-spacing:.12em;text-transform:uppercase;color:#50695d}\\nh1{font-size:clamp(32px,6vw,52px);letter-spacing:-.035em;margin:32px 0 16px}\\nh2{font-size:26px;margin:8px 0}\\nform{margin-top:40px}\\narticle,aside{border:1px solid #d7dfd4;background:white;padding:clamp(16px,4vw,28px);border-radius:16px;margin:16px 0}\\narticle:has(:checked){border-color:#197249;box-shadow:0 0 0 1px #197249}\\naside{background:#fff2d4}\\na{color:#146442;font-weight:650;text-underline-offset:4px}\\n.open{display:inline-block;margin-top:10px}\\n.copy,li{white-space:pre-wrap;margin-top:14px}\\n.hint{font-size:16px;color:#506159;margin:6px 0 12px}\\nlabel{font-weight:650;cursor:pointer}\\narticle label{font-size:21px}\\ninput{width:22px;height:22px;accent-color:#12643b;margin:0}\\n.actions{position:sticky;bottom:8px;padding:12px 16px;border:1px solid #c7d2c7;border-radius:16px;background:#fff;box-shadow:0 4px 18px #14382512;font-size:15px}\\nsection{margin:44px 0 0}\\ntextarea{font:inherit;width:100%;padding:12px;border:1px solid #91a39b;border-radius:10px;margin:8px 0}\\nbutton{background:#12643b;color:white;border:0;border-radius:9px;padding:13px 24px;font:600 16px system-ui;cursor:pointer}\\nbutton:disabled{background:#dedfdf;color:#555;cursor:default}\\n.reject{color:#8d3028;border:1px solid #b87971;background:transparent}\\n\";\nconst html = '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">' +\n  '<meta name=\"referrer\" content=\"no-referrer\"><title>Sprout</title><style>' + css + '</style></head>' +\n  '<body><main><header><b>Sprout</b><small>Private review</small></header><h1>' + escape(title) + '</h1>' +\n  body + '</main></body></html>';\nreturn [{ json: { html, status } }];"
+        "jsCode": "const config = $('Config').first().json;\nconst labels = { discord: 'Discord', linkedin: 'LinkedIn', telegram: 'Telegram', x: 'X' };\nconst channels = Object.keys(labels);\nconst available = row => row.rejected_at ? [] : channels.filter(key =>\n  ['not_posted', 'failed'].includes(row[key + '_status']));\nconst escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')\n  .replaceAll('>', '&gt;').replaceAll('\"', '&quot;');\nconst reviewURL = () => config.WEBHOOK_BASE_URL.replace(/\\/$/, '') + '/sprout/review';\nconst privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draft_id) +\n  '&token=' + encodeURIComponent(row.review_token);\n\nconst data = $input.first().json;\nconst { view, row } = data;\nconst status = view === 'dashboard' ? 200 : data.status ?? 200;\nconst reopen = r => '<a class=\"open\" href=\"' + escape(privateLink(r)) + '\">Review drafts</a>';\nconst hint = text => '<p class=\"hint\">' + escape(text) + '</p>';\nlet title = 'This link is private';\nlet body = hint('Open the full link from Sprout or ask the reviewer for access.');\nif (view === 'dashboard') {\n  title = 'Recent drafts';\n  const rows = $input.all().map(i => i.json).filter(r => r.draft_id && r.review_token)\n    .sort((a,b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 50);\n  body = rows.length ? rows.map(r => {\n    const names = available(r).map(key => labels[key]);\n    const info = r.rejected_at ? 'Rejected' : names.length ? 'Available for ' + names.join(', ') :\n      r.x_status === 'queued' ? 'X is in Publish Queue' : 'Posted everywhere';\n    return '<article><small>' + escape(String(r.created_at).slice(0,10).replaceAll('-', '/')) +\n      '</small><h2>' + escape(r.article_title) + '</h2>' + hint(info) + reopen(r) + '</article>';\n  }).join('') : hint('Your first draft will appear here.');\n}\nif (view === 'review') {\n  title = row.article_title;\n  const keys = available(row);\n  if (row.rejected_at) body = hint('This draft was rejected. Nothing else will be posted.');\n  else if (channels.every(key => row[key + '_status'] === 'posted')) {\n    body = hint('This draft has been posted everywhere');\n  } else if (!keys.length) {\n    body = hint(row.x_status === 'queued' ? 'X is in Publish Queue. All other posts are out.' : 'Check the status in Drafts.');\n  } else {\n    const copies = { discord: row.discord_announcement, linkedin: row.linkedin_post, telegram: row.telegram_post };\n    const hidden = (name, value) => '<input type=\"hidden\" name=\"' + name + '\" value=\"' + escape(value) + '\">';\n    body = (status === 409 ? hint('Check the latest drafts and choose at least one available channel.') : '') +\n      '<p class=\"intro\">' + escape(row.summary_for_reviewer) + '</p>' +\n      (/^https:\\/\\//i.test(row.article_url) ? '<a target=\"_blank\" rel=\"noreferrer\" href=\"' +\n        escape(row.article_url) + '\">Read the article</a>' : '') +\n      (row.issues ? '<aside><strong>Check before you approve</strong><div class=\"copy\">' + escape(row.issues) + '</div></aside>' : '') +\n      '<form method=\"post\" action=\"' + escape(reviewURL()) + '\">' +\n      hidden('draft', row.draft_id) + hidden('token', row.review_token) +\n      (data.preview ? hidden('preview', row.image_file_id) +\n        '<figure><img alt=\"Cover from the article\" src=\"' + escape(data.preview) + '\">' +\n        '<label><input type=\"checkbox\" name=\"remove_image\" value=\"yes\">Remove image from all selected posts</label></figure>' :\n        hint(data.image_error ? 'The cover could not be opened. These posts will use text only.' : row.image_note || 'Text only')) +\n      '<h2>Where would you like to share this?</h2>' + hint('Choose what to send now. You can come back for the rest.') +\n      keys.map(key => {\n        const retry = row[key + '_status'] === 'failed' ? hint('The last attempt failed. Check the channel before trying again.') : '';\n        const queue = key === 'x' && !config.X_ACCOUNT?.trim() ? hint('Save this thread in Publish Queue for you to post later.') : '';\n        const copy = key === 'x' ? '<ol>' + JSON.parse(row.x_thread).map(post => '<li>' + escape(post) + '</li>').join('') + '</ol>' :\n          '<div class=\"copy\">' + escape(copies[key]) + '</div>';\n        return '<article><label><input type=\"checkbox\" class=\"channel\" name=\"' + key + '\" value=\"yes\">' + labels[key] +\n          '</label>' + retry + queue + copy +\n          (data.preview ? '<label class=\"remove\"><input type=\"checkbox\" name=\"remove_' + key +\n            '\" value=\"yes\">Remove image for ' + labels[key] + '</label>' : '') + '</article>';\n      }).join('') +\n      '<div class=\"actions\"><span aria-live=\"polite\" id=\"count\">None selected</span>' +\n      '<button id=\"approve\" name=\"decision\" value=\"approve\" disabled>Approve</button></div>' +\n      '<section><h2>Reject the remaining drafts</h2>' + hint('This closes the review. Posts already sent will stay up.') +\n      '<label for=\"reason\">Reason (optional)</label><textarea name=\"reason\" id=\"reason\" rows=\"2\" maxlength=\"500\"></textarea>' +\n      '<button class=\"reject\" name=\"decision\" value=\"reject\">Reject</button></section></form>' +\n      '<script>const form=document.querySelector(\"form\"), approve=document.getElementById(\"approve\");' +\n      'function update(){const n=form.querySelectorAll(\".channel:checked\").length;approve.disabled=n===0;' +\n      'document.getElementById(\"count\").textContent=n?n+\" selected\":\"None selected\"}' +\n      'form.addEventListener(\"change\",update);window.addEventListener(\"pageshow\",()=>{busy=false;form.reset();update()});update();' +\n      'let busy=false;form.addEventListener(\"submit\",event=>{if(busy)event.preventDefault();busy=true})</script>';\n  }\n}\nif (view === 'result') {\n  const log = $('Decision row').first().json;\n  title = log.decision === 'rejected' ? 'Review closed' : 'Your results';\n  body = log.decision === 'rejected' ? hint('Sprout saved your decision. No new posts went out.') :\n    [['Posted', log.channels_posted], ['Saved in Publish Queue', log.channels_queued], ['Failed', log.channels_failed]]\n      .filter(([,names]) => names).map(([heading,names]) => '<article><small>' + heading +\n        '</small><h2>' + escape(names) + '</h2></article>').join('') +\n    (log.save_warning ? hint(log.save_warning) : reopen($('Check review').first().json.row));\n}\nconst css = \"*{box-sizing:border-box}\\nbody{margin:0;background:#f6f7f1;color:#142e27;font:17px/1.55 system-ui,sans-serif}\\nmain{max-width:740px;padding:32px 20px 80px;margin:auto;overflow-wrap:anywhere}\\nheader,.actions,label{display:flex;align-items:center;gap:12px}\\nheader,.actions{justify-content:space-between}\\nheader{border-bottom:1px solid #ced7cc;padding-bottom:18px}\\nb,h1,h2{font-family:Georgia,serif;line-height:1.15}\\nb{font-size:28px}\\nb:before{content:\\\"\\\";display:inline-block;background:#4b8554;border-radius:100% 0;width:18px;height:22px;margin-right:8px}\\nsmall{font:600 12px system-ui;letter-spacing:.12em;text-transform:uppercase;color:#50695d}\\nh1{font-size:clamp(32px,6vw,52px);letter-spacing:-.035em;margin:32px 0 16px}\\nh2{font-size:26px;margin:8px 0}\\nform{margin-top:40px}\\narticle,aside{border:1px solid #d7dfd4;background:white;padding:clamp(16px,4vw,28px);border-radius:16px;margin:16px 0}\\narticle:has(.channel:checked){border-color:#197249;box-shadow:0 0 0 1px #197249}\\naside{background:#fff2d4}\\na{color:#146442;font-weight:650;text-underline-offset:4px}\\n.open{display:inline-block;margin-top:10px}\\n.copy,li{white-space:pre-wrap;margin-top:14px}\\n.hint{font-size:16px;color:#506159;margin:6px 0 12px}\\nlabel{font-weight:650;cursor:pointer}\\narticle label{font-size:21px}\\ninput{width:22px;height:22px;accent-color:#12643b;margin:0}\\n.actions{position:sticky;bottom:8px;padding:12px 16px;border:1px solid #c7d2c7;border-radius:16px;background:#fff;box-shadow:0 4px 18px #14382512;font-size:15px}\\nsection{margin:44px 0 0}\\ntextarea{font:inherit;width:100%;padding:12px;border:1px solid #91a39b;border-radius:10px;margin:8px 0}\\nbutton{background:#12643b;color:white;border:0;border-radius:9px;padding:13px 24px;font:600 16px system-ui;cursor:pointer}\\nbutton:disabled{background:#dedfdf;color:#555;cursor:default}\\n.reject{color:#8d3028;border:1px solid #b87971;background:transparent}\\nfigure{margin:0 0 32px}\\nfigure img{display:block;width:100%;max-height:440px;object-fit:contain;background:#eef0e8;border-radius:14px;margin-bottom:12px}\\narticle label.remove{margin-top:20px;font-size:16px;font-weight:500}\\n\";\nconst html = '<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">' +\n  '<meta name=\"referrer\" content=\"no-referrer\"><title>Sprout</title><style>' + css + '</style></head>' +\n  '<body><main><header><b>Sprout</b><small>Private review</small></header><h1>' + escape(title) + '</h1>' +\n  body + '</main></body></html>';\nreturn [{ json: { html, status } }];"
       }
     },
     {
@@ -2325,6 +2973,46 @@
     "One article": {
       "main": [
         [],
+        [
+          {
+            "node": "Read feed images?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read feed images?": {
+      "main": [
+        [
+          {
+            "node": "Read feed images",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Start article",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read feed images": {
+      "main": [
+        [
+          {
+            "node": "Match feed item",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Match feed item": {
+      "main": [
         [
           {
             "node": "Start article",
@@ -2749,6 +3437,86 @@
       "main": [
         [
           {
+            "node": "Cover found?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cover found?": {
+      "main": [
+        [
+          {
+            "node": "Download blog cover",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cover details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download blog cover": {
+      "main": [
+        [
+          {
+            "node": "Check cover file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check cover file": {
+      "main": [
+        [
+          {
+            "node": "Usable image?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Usable image?": {
+      "main": [
+        [
+          {
+            "node": "Keep cover",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cover details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep cover": {
+      "main": [
+        [
+          {
+            "node": "Cover details",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cover details": {
+      "main": [
+        [
+          {
             "node": "Save draft",
             "type": "main",
             "index": 0
@@ -2906,6 +3674,46 @@
       "main": [
         [
           {
+            "node": "Need saved cover?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Need saved cover?": {
+      "main": [
+        [
+          {
+            "node": "Open saved cover",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "New decision?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Open saved cover": {
+      "main": [
+        [
+          {
+            "node": "Prepare cover",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare cover": {
+      "main": [
+        [
+          {
             "node": "New decision?",
             "type": "main",
             "index": 0
@@ -3004,7 +3812,7 @@
       "main": [
         [
           {
-            "node": "Post to Discord",
+            "node": "Discord cover?",
             "type": "main",
             "index": 0
           }
@@ -3040,7 +3848,7 @@
       "main": [
         [
           {
-            "node": "Post to Telegram",
+            "node": "Telegram cover?",
             "type": "main",
             "index": 0
           }
@@ -3048,6 +3856,35 @@
         [
           {
             "node": "X connected?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Discord cover?": {
+      "main": [
+        [
+          {
+            "node": "Post Discord cover",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post to Discord",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post Discord cover": {
+      "main": [
+        [
+          {
+            "node": "Channel result",
             "type": "main",
             "index": 0
           }
@@ -3070,6 +3907,64 @@
         [
           {
             "node": "Channel result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram cover?": {
+      "main": [
+        [
+          {
+            "node": "Send Telegram photo",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Telegram photo": {
+      "main": [
+        [
+          {
+            "node": "Send full text?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send full text?": {
+      "main": [
+        [
+          {
+            "node": "Full announcement",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Channel result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Full announcement": {
+      "main": [
+        [
+          {
+            "node": "Post to Telegram",
             "type": "main",
             "index": 0
           }
@@ -3131,7 +4026,36 @@
       "main": [
         [
           {
+            "node": "X text fits?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "X text fits?": {
+      "main": [
+        [
+          {
             "node": "Reply on X?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Invalid X text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Invalid X text": {
+      "main": [
+        [
+          {
+            "node": "X receipt",
             "type": "main",
             "index": 0
           }
@@ -3147,6 +4071,57 @@
             "index": 0
           }
         ],
+        [
+          {
+            "node": "X cover?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "X cover?": {
+      "main": [
+        [
+          {
+            "node": "Read X cover",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Post to X",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read X cover": {
+      "main": [
+        [
+          {
+            "node": "Upload X cover",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upload X cover": {
+      "main": [
+        [
+          {
+            "node": "Attach X cover",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach X cover": {
+      "main": [
         [
           {
             "node": "Post to X",

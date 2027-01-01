@@ -18,13 +18,13 @@ A workflow is a set of steps. n8n calls each step a **node**. A **trigger** star
 **Drafts**
 
 ```text
-draft_id	review_token	article_title	article_url	started_at	created_at	x_thread	discord_announcement	linkedin_post	telegram_post	summary_for_reviewer	issues	llm_retries	llm_provider	quality_passed_first_try	rejected_at	x_ids	discord_status	discord_link	linkedin_status	linkedin_link	telegram_status	telegram_link	x_status	x_link
+draft_id	review_token	article_title	article_url	started_at	created_at	x_thread	discord_announcement	linkedin_post	telegram_post	summary_for_reviewer	issues	llm_retries	llm_provider	quality_passed_first_try	rejected_at	x_ids	discord_status	discord_link	linkedin_status	linkedin_link	telegram_status	telegram_link	x_status	x_link	image_url	image_file_id	image_note	discord_image_note	linkedin_image_note	telegram_image_note	x_image_note
 ```
 
 **Publish Queue**
 
 ```text
-date	article_url	channel	content	status	draft_id
+date	article_url	channel	content	status	draft_id	image_url	image_file_id
 ```
 
 **Run Log**
@@ -88,13 +88,29 @@ If your editor blocks a free test because the two paid accounts are missing, mak
 ## 5. Connect your accounts
 
 1. Open the verified [BotFather](https://t.me/BotFather) in Telegram. Send `/newbot` and choose a name and a username ending in `bot`. Copy the token. Open your new bot and press **Start**.
-2. In **Send review link**, create a **Telegram API** credential. Paste the token in **Access Token**. Choose that account in **Post to Telegram**, **Alert drafting failure** and **Alert reviewer**. That last step is in **Sprout: Error Alerts**.
+2. In **Send review link**, create a **Telegram API** credential. Paste the token in **Access Token**. Choose that account in **Post to Telegram**, **Send Telegram photo**, **Alert drafting failure** and **Alert reviewer**. That last step is in **Sprout: Error Alerts**.
 3. To find your private chat number, create a temporary workflow. Add **Telegram Trigger**, choose your bot and **Message** and click **Execute step**. Send the bot a private message. Copy **Output → JSON → message → chat → id**.
 4. Open the Telegram channel settings. Choose **Administrators**, add the bot and allow it to post messages. For a public channel you can use its name starting with `@`. For a private channel choose **Channel Post** in the temporary trigger, run it and post to the channel. Copy **channel_post → chat → id**, including the minus sign. Stop and discard the temporary workflow.
 5. In **Find prior run** choose **Google Sheets OAuth2 API → Sign in with Google**. Use the account that owns the spreadsheet. Select that account in every Google Sheets step in Sprout.
 6. In Discord choose **Server Settings → Integrations → Webhooks → New Webhook**. Pick the test channel, save and choose **Copy Webhook URL**. In **Post to Discord** choose **Webhook → Create new credential → Discord Webhook**. Save the private address there. Turn on **Developer Mode** in Discord under **Advanced**. Open the server menu and choose **Copy Server ID**.
 7. In **Post to LinkedIn** connect the LinkedIn account you want to post from. Allow it to share posts. Choose your personal profile to find its member ID. Use that ID in Config and keep the original expression in **Person**. LinkedIn posts can be public.
 8. For direct X posting, connect the same X account with permission to write in **Post to X** and **Reply on X**. Check [X pricing](https://docs.x.com/x-api/getting-started/pricing) first. Leave `X_ACCOUNT` blank to save the thread for manual posting instead.
+
+## Cover settings
+
+1. Make a private folder in Google Drive. Open it and copy the part of the address after `/folders/`. Put this in `COVER_FOLDER_ID`. In **Keep cover** and **Open saved cover**, sign in with a Google account that can add and read files there. Keep the files private and unchanged while reviews are open. If you leave the folder number blank, Sprout uses text only.
+2. In Discord allow **Attach Files** and **Embed Links** in the destination. In **Post Discord cover**, save the same private Discord address in a separate **Discord Webhook** credential with `?wait=true` added to the end. If the address already has a question mark, add `&wait=true` instead. This makes Discord return a link to the new message even when the post includes a file. Never put the address in Config.
+3. In LinkedIn allow **Share on LinkedIn** for your personal account. The permission is called `w_member_social`. The same account uploads the image and publishes the post. This setup posts to your profile. Company pages need separate permission.
+4. For Telegram the bot must be a channel administrator with permission to post. The photo normally carries the full announcement. If the saved text is longer than 1,024 characters, Sprout sends a short caption and then the full message.
+5. For X you can skip the upload setup and keep `X_ACCOUNT` empty. The thread and any chosen cover go to **Publish Queue**. For direct posts, check your [X credits](https://docs.x.com/x-api/getting-started/pricing). X charges by use. Upload access is separate from permission to post text.
+
+### Connect X uploads
+
+In **Upload X cover** choose **OAuth2 API** and create a connection for the same X account you use in **Post to X**. The regular n8n X connection leaves out the permission to upload images.
+
+1. In your X developer app, allow reading and writing. Copy the return address that n8n shows into the app’s callback settings. Save the client ID and the matching secret in the n8n fields **Client ID** and **Client Secret**.
+2. Choose **PKCE** for **Grant Type** and **Header** for **Authentication**. Use `https://x.com/i/oauth2/authorize` for **Authorization URL** and `https://api.x.com/2/oauth2/token` for **Access Token URL**.
+3. In **Scope** use `tweet.read users.read tweet.write offline.access media`. X calls its [upload permission](https://docs.x.com/fundamentals/authentication/oauth-2-0/authorization-code) `media`. Older connections may call this `media.write`. Leave extra sign in settings blank. Connect the account and allow uploads. If the upload fails, Sprout tries the thread as text and records a note in **Drafts**.
 
 ## 6. Fill in Config
 
@@ -107,6 +123,7 @@ Open **Config** in **Sprout: Blog to Social**. Enter each value as text. Leave *
 | `TELEGRAM_CHAT_ID` | Your private chat number for reviews and alerts. |
 | `TELEGRAM_CHANNEL_ID` | The channel name or number for approved announcements. |
 | `SHEET_ID` | The spreadsheet ID from step 2. |
+| `COVER_FOLDER_ID` | The private Google Drive folder ID for covers. |
 | `WEBHOOK_BASE_URL` | In **Open review**, copy the **Production URL**. Remove `/sprout/review` from the end. Keep the part before it, including `/webhook`. |
 | `DASHBOARD_TOKEN` | Use a password manager to make a random string of at least 32 letters and numbers. Keep it private. |
 | `DISCORD_SERVER_ID` | The Discord server number. Sprout uses it to make links to your posts. |
@@ -122,10 +139,16 @@ Anyone who can see Config, past runs or the spreadsheet may have access to the r
 ## 7. Try a real article
 
 1. **Paste article URL** contains the [sample Grass article](../samples/input-article.md). Choose **Manual test**. Check the saved copy in **Drafts**.
-2. Open **Review drafts** in Telegram. Read the article and check the claims. All four boxes should be empty. Select only your private test channel. **Approve** turns green.
+2. Open **Review drafts** in Telegram. Read the article and check the claims. All boxes should be empty. Look at the blog cover above the drafts. You can tick **Remove image** for one channel or all the channels you choose. This alone will never turn on approval. Select only your private test channel. **Approve** turns green.
 3. Approve once. Check the results, the post link in **Drafts** and the decision and time in **Run Log**. Open the review again. The channel you just used should be gone.
 4. If X is disconnected, choose X and approve. Check **Publish Queue** for the thread. To close the rest, add an optional reason and choose **Reject**.
 5. Try the same article again. Sprout should skip it. Try a different article to start a fresh review.
+
+## If the cover is missing
+
+Look at `image_url` and `image_note` in **Drafts**. Sprout checks the feed image, then the cover listed on the page, then the first image in the article. Pasted links start with the page. Sprout accepts JPG, PNG, GIF and WebP files up to 5 MB. Each channel may have tighter limits.
+
+If there is no usable file, Sprout sends text and records why. It also sends text if it cannot open the saved copy. If a channel refuses a file, check the channel for a post first. You can reopen a failed draft and choose **Remove image** before trying again. You do not need to buy a separate image plan for Discord, Telegram or personal LinkedIn posts.
 
 ## If something goes wrong
 
