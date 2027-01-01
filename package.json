@@ -1,6 +1,7 @@
 {
-  "name": "grass-content-automation",
+  "name": "g-content-automation",
   "version": "1.0.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "engines": {
