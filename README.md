@@ -4,11 +4,7 @@ Turn one blog post into approved posts for every channel, in your brand's voice.
 
 I built Sprout as a case study for the way Grass shares its blog posts. Grass is the example brand. Sprout does the reading, writing and routine checks so a person can focus on the facts and decide what to publish.
 
-## Demo
-
-**GIF** · Add a short clip here showing the review page and a post appearing in Discord.
-
-**Video** · Add the link to the two minute recording here.
+## See it in action
 
 [Read the recording script](docs/DEMO-SCRIPT.md) · [See the sample drafts](samples/output-drafts.json) · [Set up Sprout](docs/SETUP.md)
 
@@ -16,7 +12,7 @@ I built Sprout as a case study for the way Grass shares its blog posts. Grass is
 
 In [one Grass article](samples/input-article.md), the team tested four services on 100 web pages. All four could read the same 50 pages. Those were the pages Grass used to compare speed.
 
-A draft saying the speed test covered all 100 pages would sound convincing and still be wrong. That’s where I’d spend my review time. Sprout can count the characters and check the links.
+A draft saying the speed test covered all 100 pages would sound convincing and still be wrong. That’s where I’d spend my review time. Sprout counts characters and checks links, but a person still checks the facts.
 
 ## How it works
 
@@ -57,10 +53,6 @@ Grass and Wynd Labs estimate that content and community work takes about **10 ho
 4. Choose **Manual test** to try the [sample article](samples/input-article.md). Read the drafts and check the numbers against the article.
 5. Select just your test channel and approve. Check the message and the entry in **Run Log**. Open the review again to see what is left.
 
-## Screenshots
-
-The live recording and screenshots are still to come. I plan to show the steps in n8n, the private review page and the published post beside its entry in Google Sheets.
-
 ## Tools I used
 
 n8n connects Google Drive, Google Sheets, Discord, LinkedIn, Telegram and X. I used TypeScript to build the workflow files and Vitest to check them. The [design guide](docs/ARCHITECTURE.md) explains each step.
@@ -90,4 +82,6 @@ The [MIT License](LICENSE) covers the code and workflows. The [sample article](s
 
 ## Author
 
-[Emperoar07 on GitHub](https://github.com/Emperoar07) · [@emperoar007 on X](https://x.com/emperoar007)
+Lateef Bolaji Ibrahim (0xB)
+
+[LinkedIn](https://www.linkedin.com/in/lateef-bolaji-ibrahim-b94916230/) · [GitHub](https://github.com/Emperoar07) · [X](https://x.com/emperoar007)
