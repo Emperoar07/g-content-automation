@@ -28,6 +28,37 @@ export function scan(value: unknown, location = 'workflow') {
   }
 }
 
+function validateDraftRoutes(flow: Workflow) {
+  const providers = ['Gemini', 'Groq', 'OpenRouter', 'OpenAI', 'Anthropic'];
+  const schema = flow.nodes.find(n => n.name === 'Gemini schema')?.parameters.inputSchema;
+  if (!schema) throw new Error('Missing shared output schema');
+  for (const [index, name] of providers.entries()) {
+    const label = name + ' drafts';
+    const chain = flow.nodes.find(n => n.name === label);
+    const routes = flow.connections[label]?.main.map(edges => edges.map(edge => edge.node));
+    const failure = index < 2 ? providers[index + 1] + ' drafts' : 'Drafting failed';
+    if (!isDeepStrictEqual(routes, [['Quality check'], [failure]]) ||
+        !chain || !('onError' in chain && chain.onError === 'continueErrorOutput') ||
+        !('retryOnFail' in chain && chain.retryOnFail === true) ||
+        !('maxTries' in chain && chain.maxTries === 2) ||
+        !('waitBetweenTries' in chain && chain.waitBetweenTries === 2000)) {
+      throw new Error('Invalid retry or fallback route for ' + label);
+    }
+    const parser = flow.nodes.find(n => n.name === name + ' schema');
+    if (parser?.parameters.inputSchema !== schema ||
+        flow.connections[name + ' schema']?.ai_outputParser?.[0]?.[0]?.node !== label ||
+        flow.connections[name + ' chat']?.ai_languageModel?.[0]?.[0]?.node !== label) {
+      throw new Error('Check model and parser for ' + label);
+    }
+  }
+  const router = flow.nodes.find(n => n.name === 'OpenRouter chat');
+  const options = router?.parameters.options as { baseURL?: string } | undefined;
+  if (options?.baseURL !== 'https://openrouter.ai/api/v1' ||
+      router?.parameters.model !== "={{ $('Config').first().json.OPENROUTER_MODEL }}") {
+    throw new Error('Check the OpenRouter endpoint and Config model reference');
+  }
+}
+
 export function validate(flow: Workflow, expected: Workflow) {
   scan(flow);
   if (expected.id === workflows['blog-to-social'].id) {
@@ -35,9 +66,11 @@ export function validate(flow: Workflow, expected: Workflow) {
     const fields = config?.parameters.assignments as { assignments: { name: string; value: string }[] } | undefined;
     const settings = fields?.assignments.map(({ name, value }) => [name, value]);
     if (config?.type !== 'n8n-nodes-base.set' || config.parameters.includeOtherFields !== true ||
-        !isDeepStrictEqual(settings, [['LLM_PROVIDER', 'openai'], ['TELEGRAM_CHAT_ID', ''], ['SHEET_ID', '']])) {
-      throw new Error('Config must preserve input and export only the provider and two empty IDs');
+        !isDeepStrictEqual(settings, [['LLM_PROVIDER', 'free_fallback'], ['OPENROUTER_MODEL', 'openrouter/free'],
+          ['TELEGRAM_CHAT_ID', ''], ['SHEET_ID', '']])) {
+      throw new Error('Config must preserve input and export the free route, free model and two empty IDs');
     }
+    validateDraftRoutes(flow);
     const discord = flow.nodes.find(node => node.name === 'Post to Discord');
     if (discord?.type !== 'n8n-nodes-base.discord' || discord.parameters.authentication !== 'webhook' ||
         discord.parameters.operation !== 'sendLegacy' || 'url' in discord.parameters) {

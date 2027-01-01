@@ -1,8 +1,14 @@
 // JavaScript for n8n's run-once-for-all-items sandbox. Each loop handles one article.
 // Explicit latest-run references also work after a wait, when item links may be lost.
 export const start = String.raw`
-const { link, LLM_PROVIDER, TELEGRAM_CHAT_ID, SHEET_ID } = $input.first().json;
-if (!['openai', 'anthropic'].includes(LLM_PROVIDER)) throw new Error('Set LLM_PROVIDER in Config to openai or anthropic');
+const { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = $input.first().json;
+if (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {
+  throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');
+}
+if (LLM_PROVIDER === 'free_fallback' && OPENROUTER_MODEL !== 'openrouter/free' &&
+    !/^[\w.~\-]+\/[\w.\-]+:free$/.test(OPENROUTER_MODEL)) {
+  throw new Error('Set OPENROUTER_MODEL to openrouter/free or a provider/model:free ID');
+}
 if (!/^-?\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_CHAT_ID in Config');
 if (!SHEET_ID || !/^[\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');
 const url = String(link ?? '').trim().split('#')[0];
@@ -29,6 +35,11 @@ return [{ json: {
     body: Array.from(body).slice(0, 12000).join('') }
 } }];`;
 
+// A URL can have several failure rows followed by a completed review.
+export const completed = String.raw`
+const match = $input.all().find(({ json }) => json.article_url && json.decision !== 'llm_failed');
+return [{ json: match?.json ?? {} }];`;
+
 export const prepare = String.raw`
 const previous = $input.first().json;
 const article = $('Clean article').last(0, -1).json.article;
@@ -40,6 +51,11 @@ if (previous.passed === false) {
 return [{ json: request }];`;
 
 export const check = String.raw`
+// Use the branch that actually returned the parsed drafts, never a model-supplied field.
+const llm_provider = $prevNode.name.replace(/ drafts$/, '').toLowerCase();
+if (!['gemini', 'groq', 'openrouter', 'openai', 'anthropic'].includes(llm_provider)) {
+  throw new Error('Unknown draft source');
+}
 const request = $('Draft input').last(0, -1).json;
 const result = $input.first().json;
 const drafts = { ...(result.output ?? result) };
@@ -47,14 +63,15 @@ const drafts = { ...(result.output ?? result) };
 drafts.discord_announcement = drafts.discord_announcement.replace(/@(?=everyone|here|[!&]?\d+>)/gi, '＠');
 const review = qualityCheck(drafts, request.article.url);
 const llm_retries = request.previous_drafts ? 1 : 0;
-return [{ json: { drafts, ...review, llm_retries,
+return [{ json: { drafts, ...review, llm_retries, llm_provider,
   quality_passed_first_try: llm_retries === 0 && review.passed } }];`;
 
 export const packet = String.raw`
 const { article } = $('Clean article').last(0, -1).json;
-const { drafts, issues, passed, llm_retries } = $input.first().json;
+const { drafts, issues, passed, llm_retries, llm_provider } = $input.first().json;
 const ref = 'Review ' + $execution.id + ' / ' + ($runIndex + 1);
-const status = (passed ? 'PASS' : 'CHECK BEFORE APPROVING') + ' · repairs ' + llm_retries;
+const status = (passed ? 'PASS' : 'CHECK BEFORE APPROVING') + ' · repairs ' + llm_retries +
+  '\nProvider: ' + llm_provider;
 const raw = [
   ref + '\n' + article.title + '\n' + article.url,
   'Quality: ' + status + (issues.length ? '\n- ' + issues.join('\n- ') : ''),
@@ -101,13 +118,37 @@ return [
   { json: { ...row, channel: 'LinkedIn', content: drafts.linkedin_post } }
 ];`;
 
-export const log = String.raw`
-const { article_url, started_at, quality_passed_first_try, llm_retries, decision } =
-  $('Read decision').last(0, -1).json;
+const finish = String.raw`
 const finished_at = new Date().toISOString();
 const duration_seconds = (Date.parse(finished_at) - Date.parse(started_at)) / 1000;
 return [{ json: { article_url, started_at, finished_at, duration_seconds,
-  quality_passed_first_try, llm_retries, decision } }];`;
+  quality_passed_first_try, llm_retries, decision, llm_provider } }];`;
+
+export const log = String.raw`
+const { article_url, started_at, quality_passed_first_try, llm_retries, decision, llm_provider } =
+  $('Read decision').last(0, -1).json;
+` + finish;
+
+export const failed = String.raw`
+const { article, started_at } = $('Clean article').last(0, -1).json;
+const article_url = article.url;
+const llm_retries = $('Draft input').last(0, -1).json.previous_drafts ? 1 : 0;
+const quality_passed_first_try = false;
+const decision = 'llm_failed';
+const llm_provider = 'none';
+` + finish;
+
+export const notice = String.raw`
+const { article_url, llm_retries } = $input.first().json;
+const route = $('Config').first().json.LLM_PROVIDER;
+const providers = route === 'free_fallback' ? 'Gemini, Groq and OpenRouter' : route;
+const text = [
+  'Grass drafting failed during ' + (llm_retries ? 'the rewrite' : 'the first draft') + '.',
+  'Tried: ' + providers,
+  String(article_url).slice(0, 500),
+  'No drafts sent. Check provider access and limits in n8n, then retry this URL manually.'
+].join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+return [{ json: { text } }];`;
 
 export const failure = String.raw`
 const { workflow, execution, trigger } = $('Workflow failed').first().json;

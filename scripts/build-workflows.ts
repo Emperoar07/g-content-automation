@@ -13,7 +13,7 @@ const versions = {
   rssFeedReadTrigger: 1, manualTrigger: 1, set: 3.5, splitInBatches: 3, code: 2,
   httpRequest: 4.5, html: 1.3, googleSheets: 4.7, if: 2.4, telegram: 1.2,
   stickyNote: 1, errorTrigger: 1, executeWorkflow: 1.4, executeWorkflowTrigger: 1.3, discord: 2,
-  chainLlm: 1.9, lmChatOpenAi: 1.3,
+  chainLlm: 1.9, lmChatOpenAi: 1.3, lmChatGoogleGemini: 1.2, lmChatGroq: 1,
   lmChatAnthropic: 1.6, outputParserStructured: 1.3,
 };
 type Kind = keyof typeof versions;
@@ -31,7 +31,7 @@ function graph(name: string, workflowId: string) {
   const nodes: Step[] = [];
   const connections: Record<string, Record<string, Edge[][]>> = {};
   function add(label: string, kind: Kind, x: number, y: number, parameters: Fields = {}, extra: Fields = {}) {
-    const prefix = ['chainLlm','lmChatOpenAi','lmChatAnthropic','outputParserStructured'].includes(kind) ? ai : base;
+    const prefix = kind.startsWith('lmChat') || kind === 'chainLlm' || kind === 'outputParserStructured' ? ai : base;
     nodes.push({ id: id(workflowId + label), name: label, type: prefix + kind,
       typeVersion: versions[kind], position: [x,y], parameters, ...extra });
     return label;
@@ -63,7 +63,7 @@ function graph(name: string, workflowId: string) {
     const params = { resource: 'sheet', documentId: locator("={{ $('Config').first().json.SHEET_ID }}"), sheetName: locator(tab, 'name') };
     if (lookup) return add(label, 'googleSheets', x, y, {
       ...params, operation: 'read', filtersUI: { values: [{ lookupColumn: 'article_url', lookupValue: lookup }] },
-      options: { returnFirstMatch: true },
+      options: { returnFirstMatch: false },
     }, { alwaysOutputData: true });
     return add(label, 'googleSheets', x, y, {
       ...params, operation: 'append', columns: {
@@ -87,7 +87,7 @@ function graph(name: string, workflowId: string) {
 function main() {
   const { workflow, add, js, test, sheet, send, path, connect, note } =
     graph('Grass | Blog to reviewed social drafts', 'GrassSocial00001');
-  note('01 · Intake', -560, 1080, 'Open Config to set the model provider, Telegram chat ID and spreadsheet ID. Keep secrets in Credentials. The error workflow requests only the chat ID. RSS and manual runs review one article at a time.', 4);
+  note('01 · Intake', -560, 1080, 'Config holds the provider route, free OpenRouter model, Telegram chat ID and spreadsheet ID. Keep keys in Credentials. The error workflow requests only the chat ID.', 4);
   add('Grass Learn hourly', 'rssFeedReadTrigger', -260, 0, {
     pollTimes: { item: [{ mode: 'everyHour', minute: 0 }] }, feedUrl: 'https://www.grass.io/feed.xml',
   });
@@ -96,7 +96,7 @@ function main() {
     assignments: { assignments: [{ id: id('link'), name: 'link', type: 'string', value: sample }] }, options: {},
   });
   add('Alert settings request', 'executeWorkflowTrigger', -260, -220, { inputSource: 'passthrough' });
-  const settings = { LLM_PROVIDER: 'openai', TELEGRAM_CHAT_ID: '', SHEET_ID: '' };
+  const settings = { LLM_PROVIDER: 'free_fallback', OPENROUTER_MODEL: 'openrouter/free', TELEGRAM_CHAT_ID: '', SHEET_ID: '' };
   add('Config', 'set', 0, 0, {
     assignments: { assignments: Object.entries(settings).map(([name, value]) =>
       ({ id: id(name), name, type: 'string', value })) },
@@ -111,7 +111,7 @@ function main() {
   const loop = add('One article', 'splitInBatches', 440, 40, { batchSize: 1, options: {} });
   connect('Only need chat ID?', loop, 1);
 
-  note('02 · Read and deduplicate', 600, 1200, 'Fetch the article, isolate its text and keep up to 12,000 characters. A matching canonical URL in Run Log skips the model and publication.', 5);
+  note('02 · Read and deduplicate', 600, 1200, 'Use up to 12,000 characters of article text. Skip a URL with a completed review. A failed draft run alone still allows a manual retry.', 5);
   js('Start article', 660, 0, code.start);
   connect(loop, 'Start article', 1);
   add('Fetch article', 'httpRequest', 880, 0, { method: 'GET', url: '={{ $json.url }}',
@@ -129,84 +129,109 @@ function main() {
     ] }, options: { trimValues: true, cleanUpText: false } });
   js('Clean article', 1320, 0, code.article);
   sheet('Find prior run', 'Run Log', 1540, 0, '={{ $json.article.url }}');
+  js('Check prior decisions', 1640, 240, code.completed);
   test('Already logged?', 1760, 0, '!!$json.article_url');
-  path('Start article', 'Fetch article', 'Extract HTML', 'Clean article', 'Find prior run', 'Already logged?', loop);
+  path('Start article', 'Fetch article', 'Extract HTML', 'Clean article', 'Find prior run', 'Check prior decisions', 'Already logged?', loop);
 
-  note('03 · Draft and check', 1860, 1320, 'LLM_PROVIDER chooses one chain. Parsers enforce field types. The quality check routes a failed draft back with its issues exactly once. Review any remaining warnings.', 6);
+  note('03 · Draft and check', 1860, 2300, 'Try Gemini, Groq and OpenRouter in order. Each gets a second attempt after 2 seconds. Paid routes run only when selected in Config. Each provider uses the same four fields. A quality issue gets one separate rewrite.', 6);
   js('Draft input', 1980, 0, code.prepare);
   connect('Already logged?', 'Draft input', 1);
-  test('Use OpenAI?', 2200, 0, "$('Config').first().json.LLM_PROVIDER === 'openai'");
-  connect('Draft input', 'Use OpenAI?');
+  test('Free fallback?', 2200, 0, "$('Config').first().json.LLM_PROVIDER === 'free_fallback'");
+  test('Use OpenAI?', 2420, 460, "$('Config').first().json.LLM_PROVIDER === 'openai'");
+  path('Draft input', 'Free fallback?', 'Gemini drafts');
+  connect('Free fallback?', 'Use OpenAI?', 1);
+  connect('Use OpenAI?', 'OpenAI drafts');
+  connect('Use OpenAI?', 'Anthropic drafts', 1);
   const properties = {
     x_thread: { type: 'array', items: { type: 'string' } }, discord_announcement: { type: 'string' },
     linkedin_post: { type: 'string' }, summary_for_reviewer: { type: 'string' },
   };
   const inputSchema = JSON.stringify({ type: 'object', additionalProperties: false, required: Object.keys(properties), properties }, null, 2);
-  for (const [i, provider] of ['OpenAI','Anthropic'].entries()) {
-    const y = i === 0 ? -280 : 200;
-    const chain = add(provider + ' drafts', 'chainLlm', 2420, y, {
+  // Basic LLM Chain has a single fallback input and does not expose the winning model.
+  // Separate error outputs cover parser errors too and keep the paid paths isolated.
+  function provider(name: string, x: number, y: number, kind: Kind, parameters: Fields,
+    next = 'Drafting failed', version = versions[kind]) {
+    const chain = add(name + ' drafts', 'chainLlm', x, y, {
       promptType: 'define', text: '=' + prompt('repurpose-prompt'), hasOutputParser: true,
       messages: { messageValues: [{ type: 'SystemMessagePromptTemplate', message: prompt('brand-voice') }] },
       batching: {},
-    });
-    const model = add(provider + ' chat', i === 0 ? 'lmChatOpenAi' : 'lmChatAnthropic', 2420, y+200,
-      { model: locator(i === 0 ? 'gpt-4.1-mini' : 'claude-sonnet-4-6'), options: {} });
-    const parser = add(provider + ' schema', 'outputParserStructured', 2620, y+200,
+    }, { retryOnFail: true, maxTries: 2, waitBetweenTries: 2000, onError: 'continueErrorOutput' });
+    const model = add(name + ' chat', kind, x, y+200, parameters, { typeVersion: version });
+    const parser = add(name + ' schema', 'outputParserStructured', x+190, y+200,
       { schemaType: 'manual', inputSchema, autoFix: false });
-    connect('Use OpenAI?', chain, i);
     connect(model, chain, 0, 'ai_languageModel');
     connect(parser, chain, 0, 'ai_outputParser');
     connect(chain, 'Quality check');
+    connect(chain, next, 1);
   }
-  js('Quality check', 2820, 0, qualityCheck.toString().replace(/[ \t]+$/gm, '') + '\n' + code.check);
-  test('Needs first repair?', 3040, 0, '!$json.passed && $json.llm_retries === 0');
+  provider('Gemini', 2420, -300, 'lmChatGoogleGemini',
+    { modelName: 'models/gemini-2.5-flash', options: { maxOutputTokens: 4096 } }, 'Groq drafts');
+  provider('Groq', 2860, -160, 'lmChatGroq',
+    { model: 'llama-3.3-70b-versatile', options: {} }, 'OpenRouter drafts');
+  // OpenAI Chat Model v1 exposes Base URL on the node. Also pin it in its own credential.
+  provider('OpenRouter', 3300, 0, 'lmChatOpenAi', {
+    model: "={{ $('Config').first().json.OPENROUTER_MODEL }}",
+    options: { baseURL: 'https://openrouter.ai/api/v1', maxRetries: 0 },
+  }, 'Drafting failed', 1);
+  provider('OpenAI', 2700, 400, 'lmChatOpenAi', { model: locator('gpt-4.1-mini'), options: { maxRetries: 0 } });
+  provider('Anthropic', 3180, 520, 'lmChatAnthropic', { model: locator('claude-sonnet-4-6'), options: {} });
+  js('Drafting failed', 3800, 540, code.failed);
+  connect('Drafting failed', 'Append Run Log');
+  js('Quality check', 3800, 0, qualityCheck.toString().replace(/[ \t]+$/gm, '') + '\n' + code.check);
+  test('Needs first repair?', 4020, 0, '!$json.passed && $json.llm_retries === 0');
   path('Quality check', 'Needs first repair?', 'Draft input');
 
-  note('04 · Private review', 3240, 1350, 'Short drafts fit in one approval. Longer drafts arrive in numbered parts with one decision. Missing response after 24 hours means expired. Never forward approval links.', 3);
-  js('Review packet', 3260, 0, code.packet);
+  note('04 · Private review', 4220, 1350, 'Short drafts fit in one approval. Longer drafts arrive in numbered parts with one decision. Missing response after 24 hours means expired. Never forward approval links.', 3);
+  js('Review packet', 4240, 0, code.packet);
   connect('Needs first repair?', 'Review packet', 1);
-  test('Multiple parts?', 3480, 0, '$json.pages.length > 0');
-  js('Numbered parts', 3700, -220, 'return $input.first().json.pages.map(text => ({ json: { text } }));');
-  send('Send review parts', 3920, -220, 'Markdown');
-  js('One decision request', 4140, 0, "return [{ json: { message: $('Review packet').last(0, -1).json.message } }];");
+  test('Multiple parts?', 4460, 0, '$json.pages.length > 0');
+  js('Numbered parts', 4680, -220, 'return $input.first().json.pages.map(text => ({ json: { text } }));');
+  send('Send review parts', 4900, -220, 'Markdown');
+  js('One decision request', 5120, 0, "return [{ json: { message: $('Review packet').last(0, -1).json.message } }];");
   path('Review packet', 'Multiple parts?', 'Numbered parts', 'Send review parts', 'One decision request');
   connect('Multiple parts?', 'One decision request', 1);
-  add('Approve or reject', 'telegram', 4360, 0, {
+  add('Approve or reject', 'telegram', 5340, 0, {
     resource: 'message', operation: 'sendAndWait', chatId, message: '={{ $json.message }}', responseType: 'approval',
     approvalOptions: { values: { approvalType: 'double', approveLabel: 'Approve', disapproveLabel: 'Reject' } },
     options: { appendAttribution: false, limitWaitTime: { values: {
       limitType: 'afterTimeInterval', resumeAmount: 24, resumeUnit: 'hours',
     } } },
   }, { webhookId: id('private approval') });
-  js('Read decision', 4580, 0, code.decision);
+  js('Read decision', 5560, 0, code.decision);
   path('One decision request', 'Approve or reject', 'Read decision');
 
-  note('05 · Deliver and record', 4700, 1580, 'Recheck Run Log after the wait. Only explicit approval sends to Discord and queues two rows. Rejects go to Rejected. Log one completed decision before continuing the feed.', 4);
-  sheet('Recheck after wait', 'Run Log', 4800, 0, '={{ $json.article_url }}');
-  test('Handled during wait?', 5020, 0, '!!$json.article_url');
-  path('Read decision', 'Recheck after wait', 'Handled during wait?', loop);
+  note('05 · Deliver and record', 5680, 1580, 'Recheck Run Log after the wait. Only explicit approval sends to Discord and queues two rows. Rejects go to Rejected. Log one completed decision before continuing the feed.', 4);
+  sheet('Recheck after wait', 'Run Log', 5780, 0, '={{ $json.article_url }}');
+  test('Handled during wait?', 6000, 0, '!!$json.article_url');
+  js('Check other decisions', 5880, 240, code.completed);
+  path('Read decision', 'Recheck after wait', 'Check other decisions', 'Handled during wait?', loop);
   // A Sheets miss emits an empty item. Restore the reviewed payload for the IFs and webhook.
-  js('Restore review', 5240, -220, "return [{ json: $('Read decision').last(0, -1).json }];");
+  js('Restore review', 6220, -220, "return [{ json: $('Read decision').last(0, -1).json }];");
   connect('Handled during wait?', 'Restore review', 1);
-  test('Approved?', 5240, 40, "$json.decision === 'approved'");
+  test('Approved?', 6220, 40, "$json.decision === 'approved'");
   connect('Restore review', 'Approved?');
-  add('Post to Discord', 'discord', 5460, -240, {
+  add('Post to Discord', 'discord', 6440, -240, {
     authentication: 'webhook', operation: 'sendLegacy',
     content: '={{ $json.drafts.discord_announcement }}', options: { wait: true },
   });
-  js('Two queue rows', 5680, -240, code.queue);
-  sheet('Append Publish Queue', 'Publish Queue', 5900, -240);
+  js('Two queue rows', 6660, -240, code.queue);
+  sheet('Append Publish Queue', 'Publish Queue', 6880, -240);
   path('Approved?', 'Post to Discord', 'Two queue rows', 'Append Publish Queue', 'One run row');
-  test('Rejected?', 5460, 200, "$json.decision === 'rejected'");
+  test('Rejected?', 6440, 200, "$json.decision === 'rejected'");
   connect('Approved?', 'Rejected?', 1);
-  js('Rejection row', 5680, 160, `const { article_url, reason } = $('Read decision').last(0, -1).json;
+  js('Rejection row', 6660, 160, `const { article_url, reason } = $('Read decision').last(0, -1).json;
 return [{ json: { date: new Date().toISOString(), article_url, reason } }];`);
-  sheet('Append Rejected', 'Rejected', 5900, 160);
+  sheet('Append Rejected', 'Rejected', 6880, 160);
   path('Rejected?', 'Rejection row', 'Append Rejected', 'One run row');
   connect('Rejected?', 'One run row', 1);
-  js('One run row', 6120, 0, code.log);
-  sheet('Append Run Log', 'Run Log', 6340, 0);
-  path('One run row', 'Append Run Log', loop);
+  js('One run row', 7100, 0, code.log);
+  sheet('Append Run Log', 'Run Log', 7320, 0);
+  test('No drafts?', 7540, 0, "$json.decision === 'llm_failed'");
+  js('Failure notice', 7760, -220, code.notice);
+  send('Alert drafting failure', 7980, -220, 'HTML');
+  path('One run row', 'Append Run Log', 'No drafts?', 'Failure notice', 'Alert drafting failure', loop);
+  connect('No drafts?', loop, 1);
+  note('06 · No drafts', 7480, 760, 'After the last failure, log llm_failed and send an alert without drafts. A manual retry can use the same URL.', 3);
   return workflow;
 }
 

@@ -8,4 +8,4 @@ Create four fields from the JSON input below.
 If previous_drafts and issues are present, repair every listed issue using the original article and return all four fields again. Preserve accurate details. No commentary outside the result.
 
 Input JSON
-{{ JSON.stringify($json) }}
+{{ JSON.stringify($('Draft input').last(0, -1).json) }}
