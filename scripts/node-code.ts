@@ -11,6 +11,9 @@ if (LLM_PROVIDER === 'free_fallback' && OPENROUTER_MODEL !== 'openrouter/free' &
 }
 if (!/^-?\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_CHAT_ID in Config');
 if (!SHEET_ID || !/^[\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');
+if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\w.-]+)*\/?$/i.test($input.first().json.WEBHOOK_BASE_URL ?? '')) {
+  throw new Error('Set WEBHOOK_BASE_URL in Config to the public address before /sprout/review');
+}
 const url = String(link ?? '').trim().split('#')[0];
 if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s\\]*)?$/i.test(url)) {
   throw new Error('Paste the public article link starting with https://');
@@ -66,70 +69,11 @@ const llm_retries = request.previous_drafts ? 1 : 0;
 return [{ json: { drafts, ...review, llm_retries, llm_provider,
   quality_passed_first_try: llm_retries === 0 && review.passed } }];`;
 
-export const packet = String.raw`
-const { article } = $('Clean article').last(0, -1).json;
-const { drafts, issues, passed, llm_retries, llm_provider } = $input.first().json;
-const header = 'Sprout: drafts ready for review';
-const ref = 'Review ' + $execution.id + ' / ' + ($runIndex + 1);
-const status = (passed ? 'Checks passed' : 'Please check these issues before you approve') +
-  (llm_retries ? '\nSprout asked for one rewrite.' : '') + '\nProvider: ' + llm_provider;
-const raw = [
-  article.title + '\n' + article.url,
-  status + (issues.length ? '\n• ' + issues.join('\n• ') : ''),
-  drafts.summary_for_reviewer,
-  'X\n' + drafts.x_thread.map((s,i) => (i+1) + '. ' + s).join('\n\n'),
-  'Discord\n' + drafts.discord_announcement,
-  'LinkedIn\n' + drafts.linkedin_post,
-  'Approve to post on Discord and save X and LinkedIn drafts in Sheets. You have 24 hours.'
-].join('\n\n');
-// Telegram sendAndWait uses legacy Markdown. Split before escaping to preserve Unicode.
-const escape = text => text.replace(/[_*\x60\[]/g, '\\$&');
-const message = escape([header, ref, raw].join('\n'));
-if (message.length <= 3900) return [{ json: { message, pages: [] } }];
-const pages = [];
-let page = '';
-for (const char of raw) {
-  const next = escape(char);
-  if (page.length + next.length > 3500) {
-    pages.push(page);
-    page = '';
-  }
-  page += next;
-}
-pages.push(page);
-return [{ json: {
-  pages: pages.map((p,i) => header + '\n' + ref + ' · ' + (i+1) + '/' + pages.length + '\n' + p),
-  message: escape([header, ref, article.title, article.url, status,
-    'Read all ' + pages.length + ' parts above before you decide.'].join('\n'))
-} }];`;
-
-export const decision = String.raw`
-const response = $input.first().json.data;
-const approved = response?.approved;
-const decision = approved === true ? 'approved' : approved === false ? 'rejected' : 'expired';
-const reason = typeof response?.reason === 'string' ? response.reason : '';
-const { article, started_at } = $('Clean article').last(0, -1).json;
-const review = $('Quality check').last(0, -1).json;
-return [{ json: { ...review, decision, reason, article_url: article.url, started_at } }];`;
-
-export const queue = String.raw`
-const { article_url, drafts } = $('Read decision').last(0, -1).json;
-const row = { date: new Date().toISOString(), article_url, status: 'ready' };
-return [
-  { json: { ...row, channel: 'X', content: JSON.stringify(drafts.x_thread) } },
-  { json: { ...row, channel: 'LinkedIn', content: drafts.linkedin_post } }
-];`;
-
 const finish = String.raw`
 const finished_at = new Date().toISOString();
 const duration_seconds = (Date.parse(finished_at) - Date.parse(started_at)) / 1000;
 return [{ json: { article_url, started_at, finished_at, duration_seconds,
   quality_passed_first_try, llm_retries, decision, llm_provider } }];`;
-
-export const log = String.raw`
-const { article_url, started_at, quality_passed_first_try, llm_retries, decision, llm_provider } =
-  $('Read decision').last(0, -1).json;
-` + finish;
 
 export const failed = String.raw`
 const { article, started_at } = $('Clean article').last(0, -1).json;
@@ -165,6 +109,7 @@ const text = [
   execution?.url ?? 'Open Executions in n8n'
 ].map(s => String(s).slice(0, 600)).join('\n')
   .replace(/https?:\/\/[^\s]*\/(?:api\/)?webhooks?\/\S+/gi, '[webhook removed]')
+  .replace(/[a-f0-9]{64}|[?&]token=[^\s&]+/gi, '[private]')
   .replace(/(?:bot)?\d{6,}:[\w-]{20,}|(?:sk-|Bearer\s+)[\w.-]+/gi, '[redacted]')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 return [{ json: { TELEGRAM_CHAT_ID, text } }];`;

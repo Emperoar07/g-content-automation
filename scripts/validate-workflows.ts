@@ -67,10 +67,34 @@ export function validate(flow: Workflow, expected: Workflow) {
     const settings = fields?.assignments.map(({ name, value }) => [name, value]);
     if (config?.type !== 'n8n-nodes-base.set' || config.parameters.includeOtherFields !== true ||
         !isDeepStrictEqual(settings, [['LLM_PROVIDER', 'free_fallback'], ['OPENROUTER_MODEL', 'openrouter/free'],
-          ['TELEGRAM_CHAT_ID', ''], ['SHEET_ID', '']])) {
-      throw new Error('Config must preserve input and export the free route, free model and two empty IDs');
+          ['TELEGRAM_CHAT_ID', ''], ['SHEET_ID', ''], ['TELEGRAM_CHANNEL_ID', ''], ['WEBHOOK_BASE_URL', ''],
+          ['DASHBOARD_TOKEN', ''], ['DISCORD_SERVER_ID', ''], ['LINKEDIN_PERSON_ID', ''], ['X_ACCOUNT', '']])) {
+      throw new Error('Config must preserve input and export the free route, free model and empty private fields');
     }
     validateDraftRoutes(flow);
+    for (const [label, method, path] of [
+      ['Open review', 'GET', 'sprout/review'], ['Submit review', 'POST', 'sprout/review'],
+      ['Open drafts', 'GET', 'sprout/drafts'],
+    ]) {
+      const hook = flow.nodes.find(n => n.name === label);
+      if (hook?.type !== 'n8n-nodes-base.webhook' || hook.parameters.path !== path ||
+          hook.parameters.httpMethod !== method || hook.parameters.responseMode !== 'responseNode' ||
+          flow.connections[label]?.main[0][0].node !== 'Config') throw new Error('Invalid review entry at ' + label);
+    }
+    const random = flow.nodes.find(n => n.name === 'Private key for draft');
+    if (random?.type !== 'n8n-nodes-base.crypto' || random.parameters.action !== 'generate' ||
+        random.parameters.stringLength !== 64 || random.parameters.encodingType !== 'hex' ||
+        random.parameters.dataPropertyName !== 'review_token') throw new Error('Missing private review key');
+    for (const name of ['Post to Telegram', 'Post to Discord', 'Post to LinkedIn', 'Post to X', 'Reply on X', 'Append Publish Queue']) {
+      const step = flow.nodes.find(n => n.name === name);
+      if (!step || !('onError' in step && step.onError === 'continueRegularOutput') ||
+          'retryOnFail' in step) throw new Error('Check how delivery failures are handled at ' + name);
+    }
+    const update = flow.nodes.find(n => n.name === 'Save channel result');
+    if (update?.parameters.operation !== 'update' ||
+        !isDeepStrictEqual((update.parameters.columns as { matchingColumns: string[] }).matchingColumns, ['draft_id'])) {
+      throw new Error('Channel updates must match the draft ID');
+    }
     const discord = flow.nodes.find(node => node.name === 'Post to Discord');
     if (discord?.type !== 'n8n-nodes-base.discord' || discord.parameters.authentication !== 'webhook' ||
         discord.parameters.operation !== 'sendLegacy' || 'url' in discord.parameters) {

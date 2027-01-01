@@ -15,34 +15,35 @@ A workflow is a set of steps. n8n calls each step a **node**. A **trigger** star
 2. Use the **+** button to make three tabs in total. Double click each tab and give it the name shown below.
 3. Paste each line into cell **A1** on the matching tab. Check that each name has its own cell. Leave the rest empty.
 
+**Drafts**
+
+```text
+draft_id	review_token	article_title	article_url	started_at	created_at	x_thread	discord_announcement	linkedin_post	telegram_post	summary_for_reviewer	issues	llm_retries	llm_provider	quality_passed_first_try	rejected_at	x_ids	discord_status	discord_link	linkedin_status	linkedin_link	telegram_status	telegram_link	x_status	x_link
+```
+
 **Publish Queue**
 
 ```text
-date	article_url	channel	content	status
-```
-
-**Rejected**
-
-```text
-date	article_url	reason
+date	article_url	channel	content	status	draft_id
 ```
 
 **Run Log**
 
 ```text
-article_url	started_at	finished_at	duration_seconds	quality_passed_first_try	llm_retries	decision	llm_provider
+article_url	started_at	finished_at	duration_seconds	quality_passed_first_try	llm_retries	decision	llm_provider	draft_id	decided_at	reason	channels_posted	channels_failed	channels_queued	save_warning
 ```
 
-4. Copy the long ID between `/d/` and `/edit` in the address bar. Save it for `SHEET_ID`. The number after `gid` identifies a single tab.
+4. Copy the long ID between `/d/` and `/edit` in the address bar. Save it for `SHEET_ID`.
+5. If you used the earlier version, add **Drafts** and add only the missing columns to the other two tabs. Keep your old rows. New reasons go in **Run Log**. You can keep the old **Rejected** tab for reference.
 
-If you already use the previous spreadsheet, put `llm_provider` in **H1** of **Run Log**. Leave the earlier rows as they are.
+Keep the sheet private. Anyone who can read **Drafts** can open a review and publish posts. Only give editing access to people you trust to change the copy.
 
 ## 3. Import the two workflows
 
 1. Download the Sprout project and open the **workflows** folder. In your n8n project choose **Workflows → Create workflow**. Open the **…** menu at the top right and choose **Import JSON**. Some versions call it **Import from File**.
 2. Select [Sprout: Error Alerts](../workflows/error-handler.json) and save it. Create a second blank workflow, import [Sprout: Blog to Social](../workflows/blog-to-social.json) and save it. Keep it unpublished while you set it up.
 3. In **Sprout: Blog to Social**, open **… → Settings → Error Workflow**. Choose **Sprout: Error Alerts** and set **Save failed production executions** to **Save**. Save the settings. Choose the alert workflow again even if a value is already there. n8n can assign new IDs during import.
-4. Allow enough time for each article to wait 24 hours for a reply. Leave the time limit for the whole workflow off if possible. If you limit which workflows can call this one, allow **Sprout: Error Alerts**. Use that alert workflow only with Sprout.
+4. If you limit which workflows can call this one, allow **Sprout: Error Alerts**. Use that alert workflow only with Sprout.
 
 ## 4. Connect the writing services
 
@@ -84,46 +85,52 @@ For **OpenAI chat**, create a key in [OpenAI](https://platform.openai.com/api-ke
 
 If your editor blocks a free test because the two paid accounts are missing, make a copy. Remove **Use OpenAI?** and the two paid groups in that copy. Keep **OpenRouter chat**. The original lets you switch services later.
 
-## 5. Connect Telegram, Sheets and Discord
+## 5. Connect your accounts
 
 1. Open the verified [BotFather](https://t.me/BotFather) in Telegram. Send `/newbot` and choose a name and a username ending in `bot`. Copy the token. Open your new bot and press **Start**.
-2. In **Approve or reject**, create a **Telegram API** credential. Enter `TELEGRAM_BOT_TOKEN` in **Access Token**. Choose the same saved account in **Send review parts**, **Alert drafting failure** and **Alert reviewer**. That last step is in **Sprout: Error Alerts**.
-3. To find your chat ID, create a temporary blank workflow. Choose **Add first step → Telegram Trigger**, select the bot, choose **Message** and click **Execute step**. Send the bot a private message. Copy **Output → JSON → message → chat → id**. Stop the test and discard the temporary workflow.
-4. In **Find prior run**, choose **Google Sheets OAuth2 API → Sign in with Google**. Choose the account that owns the spreadsheet and allow access. This is `GOOGLE_SHEETS_OAUTH2`. Select that saved account in **Recheck after wait**, **Append Publish Queue**, **Append Rejected** and **Append Run Log**.
-5. In your private Discord server choose **Server Settings → Integrations → Webhooks → New Webhook**. Pick the test channel, save and choose **Copy Webhook URL**. This private link gives Sprout permission to post there.
-6. Open **Post to Discord**. Choose **Connection Type → Webhook**, then **Create new credential → Discord Webhook**. Paste `DISCORD_WEBHOOK_URL` in **Webhook URL** and save. If anyone else has seen the private link, replace it.
+2. In **Send review link**, create a **Telegram API** credential. Paste the token in **Access Token**. Choose that account in **Post to Telegram**, **Alert drafting failure** and **Alert reviewer**. That last step is in **Sprout: Error Alerts**.
+3. To find your private chat number, create a temporary workflow. Add **Telegram Trigger**, choose your bot and **Message** and click **Execute step**. Send the bot a private message. Copy **Output → JSON → message → chat → id**.
+4. Open the Telegram channel settings. Choose **Administrators**, add the bot and allow it to post messages. For a public channel you can use its name starting with `@`. For a private channel choose **Channel Post** in the temporary trigger, run it and post to the channel. Copy **channel_post → chat → id**, including the minus sign. Stop and discard the temporary workflow.
+5. In **Find prior run** choose **Google Sheets OAuth2 API → Sign in with Google**. Use the account that owns the spreadsheet. Select that account in every Google Sheets step in Sprout.
+6. In Discord choose **Server Settings → Integrations → Webhooks → New Webhook**. Pick the test channel, save and choose **Copy Webhook URL**. In **Post to Discord** choose **Webhook → Create new credential → Discord Webhook**. Save the private address there. Turn on **Developer Mode** in Discord under **Advanced**. Open the server menu and choose **Copy Server ID**.
+7. In **Post to LinkedIn** connect the LinkedIn account you want to post from. Allow it to share posts. Choose your personal profile to find its member ID. Use that ID in Config and keep the original expression in **Person**. LinkedIn posts can be public.
+8. For direct X posting, connect the same X account with permission to write in **Post to X** and **Reply on X**. Check [X pricing](https://docs.x.com/x-api/getting-started/pricing) first. Leave `X_ACCOUNT` blank to save the thread for manual posting instead.
 
 ## 6. Fill in Config
 
-In **Sprout: Blog to Social** open **Config** near the start. Under **Fields to Set**, enter these four values as text without quotes. Leave **Include Other Input Fields** on so the article link reaches the next step.
+Open **Config** in **Sprout: Blog to Social**. Enter each value as text. Leave **Include Other Input Fields** on.
 
 | Field | What to enter |
 | --- | --- |
-| `LLM_PROVIDER` | Keep `free_fallback` for the three services. Choose `openai` or `anthropic` to use only that paid account. |
+| `LLM_PROVIDER` | Keep `free_fallback` or choose `openai` or `anthropic`. |
 | `OPENROUTER_MODEL` | Keep `openrouter/free` or enter a free model ID ending in `:free`. |
-| `TELEGRAM_CHAT_ID` | Your private chat number from step 5. |
+| `TELEGRAM_CHAT_ID` | Your private chat number for reviews and alerts. |
+| `TELEGRAM_CHANNEL_ID` | The channel name or number for approved announcements. |
 | `SHEET_ID` | The spreadsheet ID from step 2. |
+| `WEBHOOK_BASE_URL` | In **Open review**, copy the **Production URL**. Remove `/sprout/review` from the end. Keep the part before it, including `/webhook`. |
+| `DASHBOARD_TOKEN` | Use a password manager to make a random string of at least 32 letters and numbers. Keep it private. |
+| `DISCORD_SERVER_ID` | The Discord server number. Sprout uses it to make links to your posts. |
+| `LINKEDIN_PERSON_ID` | Your LinkedIn member ID. |
+| `X_ACCOUNT` | Your connected X account name. Leave it empty for **Publish Queue**. |
 
-Save your changes. Anyone who can see the workflow can read Config. Keep keys and private links in Credentials. Keep approval links private too.
+Publish the main workflow to turn on the pages and hourly checks. To test only pasted links, disable **Grass Learn hourly** before publishing. Publish again after you change Config.
+
+Open **Open drafts** and copy its **Production URL**. Add `?token=` and your dashboard token to the end. Bookmark this private address. It shows the latest 50 drafts. Sprout makes a separate random key for each review. To cancel a leaked review link, clear its `review_token` cell. Replace a leaked dashboard token in Config and publish again.
+
+Anyone who can see Config, past runs or the spreadsheet may have access to the reviews. Keep them private. Never share an export with your settings filled in.
 
 ## 7. Try a real article
 
-1. Open **Paste article URL**. The link under **Fields to Set → link** points to the [sample Grass post](../samples/input-article.md). Sprout reads the live page. You can paste another public article link here.
-2. Beside **Execute workflow**, select **Manual test** and run it. Choose **Output → JSON** on a step to see what happened.
-3. Check the title, link, date and text in **Clean article**. Look at the successful writing step and compare its four fields with the [sample drafts](../samples/output-drafts.json). Open **Quality check** to see the writing service and any issues.
-4. In Telegram look for **Sprout: drafts ready for review**. Read every part, check the facts and approve only a safe test post. Confirm in the browser if prompted. Expect one Discord message, two `ready` rows in **Publish Queue** and one `approved` row in **Run Log**. The service in `llm_provider` should match the review.
-5. Try the same link again. Sprout should skip it. Try another link and choose **Reject**. Expect a **Rejected** row and a `rejected` entry in **Run Log**. The buttons leave the reason blank. Add one in the sheet if needed.
-6. In a separate test copy, shorten **Approve or reject → Options → Limit Wait Time** to a few minutes. Let a new request expire. Check for `expired` and no delivery. Keep the original at 24 hours.
-7. Review **Executions**. When ready, **Publish** the main workflow to enable hourly checks and let the alert workflow read the chat ID. Save the alert workflow with its Telegram account. It needs no schedule. Publish the main workflow again when you change Config.
+1. **Paste article URL** contains the [sample Grass article](../samples/input-article.md). Choose **Manual test**. Check the saved copy in **Drafts**.
+2. Open **Review drafts** in Telegram. Read the article and check the claims. All four boxes should be empty. Select only your private test channel. **Approve** turns green.
+3. Approve once. Check the results, the post link in **Drafts** and the decision and time in **Run Log**. Open the review again. The channel you just used should be gone.
+4. If X is disconnected, choose X and approve. Check **Publish Queue** for the thread. To close the rest, add an optional reason and choose **Reject**.
+5. Try the same article again. Sprout should skip it. Try a different article to start a fresh review.
 
-## Five common problems
+## If something goes wrong
 
-| Problem | What to do |
-| --- | --- |
-| Sprout cannot read the article | Open the link without signing in. Check **Clean article**. Some pages only load the text in a browser. A completed review also makes Sprout skip the article. |
-| Sprout sends a failure alert | Check the service that failed in **Executions**. Check the key, model access and usage limits. If every service fails, look for `llm_failed` and `none` in **Run Log**. Try the same link again when access returns. |
-| Telegram stays silent | Press **Start** in the bot chat, verify the chat ID and check all four Telegram steps. Automatic error alerts need a published main workflow that allows calls from **Sprout: Error Alerts**. Manual errors appear in the editor. |
-| Discord does not receive an approved post | Check the channel and the saved Discord Webhook. Look for a post before trying again so you do not send it twice. |
-| The sheet is empty or missing a column | Verify the spreadsheet ID, access and all headers including `llm_provider`. Check [how to recover](ARCHITECTURE.md#when-a-step-fails) before repeating a run. |
+If Telegram is silent, check the bot, chat number and channel permissions. If the review link fails, check the published address and the saved draft key. If writing fails, check the account limits and look for `llm_failed` in **Run Log**. You can run that article again.
+
+Before retrying a failed post, check the channel first. A service can accept the message before Sprout saves the result. See [how to recover](ARCHITECTURE.md#when-a-step-fails).
 
 See n8n’s [import guide](https://docs.n8n.io/workflows/export-import/), [workflow settings](https://docs.n8n.io/workflows/settings/) and [Google account guide](https://docs.n8n.io/integrations/builtin/credentials/google/oauth-single-service/) if your menus look different.

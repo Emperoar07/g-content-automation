@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { qualityCheck } from './quality-check.ts';
+import * as review from './review.ts';
 import * as code from './node-code.ts';
 
 const prompt = (name: string) => readFileSync('prompts/' + name + '.md', 'utf8').replaceAll('\r\n', '\n').trim();
@@ -10,6 +11,7 @@ const chatId = "={{ $('Config').first().json.TELEGRAM_CHAT_ID }}";
 const base = 'n8n-nodes-base.';
 const ai = '@n8n/n8n-nodes-langchain.';
 const versions = {
+  webhook: 2.3, respondToWebhook: 1.5, crypto: 2, linkedIn: 1, twitter: 2,
   rssFeedReadTrigger: 1, manualTrigger: 1, set: 3.5, splitInBatches: 3, code: 2,
   httpRequest: 4.5, html: 1.3, googleSheets: 4.7, if: 2.4, telegram: 1.2,
   stickyNote: 1, errorTrigger: 1, executeWorkflow: 1.4, executeWorkflowTrigger: 1.3, discord: 2,
@@ -59,18 +61,19 @@ function graph(name: string, workflowId: string) {
       combinator: 'and',
     }, options: {} });
   }
-  function sheet(label: string, tab: string, x: number, y: number, lookup?: string) {
+  function sheet(label: string, tab: string, x: number, y: number, operation: 'read' | 'append' | 'update' = 'append',
+    column?: string, value?: string, extra: Fields = {}) {
     const params = { resource: 'sheet', documentId: locator("={{ $('Config').first().json.SHEET_ID }}"), sheetName: locator(tab, 'name') };
-    if (lookup) return add(label, 'googleSheets', x, y, {
-      ...params, operation: 'read', filtersUI: { values: [{ lookupColumn: 'article_url', lookupValue: lookup }] },
+    if (operation === 'read') return add(label, 'googleSheets', x, y, {
+      ...params, operation, filtersUI: { values: column ? [{ lookupColumn: column, lookupValue: value }] : [] },
       options: { returnFirstMatch: false },
     }, { alwaysOutputData: true });
     return add(label, 'googleSheets', x, y, {
-      ...params, operation: 'append', columns: {
-        mappingMode: 'autoMapInputData', value: {}, matchingColumns: [], schema: [],
+      ...params, operation, columns: {
+        mappingMode: 'autoMapInputData', value: {}, matchingColumns: operation === 'update' ? ['draft_id'] : [], schema: [],
         attemptToConvertTypes: false, convertFieldsToString: false,
-      }, options: { cellFormat: 'RAW', useAppend: true },
-    });
+      }, options: { cellFormat: 'RAW', ...(operation === 'append' ? { useAppend: true } : {}) },
+    }, extra);
   }
   function send(label: string, x: number, y: number, parse_mode: string, destination = chatId) {
     return add(label, 'telegram', x, y, {
@@ -96,7 +99,11 @@ function main() {
     assignments: { assignments: [{ id: id('link'), name: 'link', type: 'string', value: sample }] }, options: {},
   });
   add('Alert settings request', 'executeWorkflowTrigger', -260, -220, { inputSource: 'passthrough' });
-  const settings = { LLM_PROVIDER: 'free_fallback', OPENROUTER_MODEL: 'openrouter/free', TELEGRAM_CHAT_ID: '', SHEET_ID: '' };
+  const settings = {
+    LLM_PROVIDER: 'free_fallback', OPENROUTER_MODEL: 'openrouter/free', TELEGRAM_CHAT_ID: '', SHEET_ID: '',
+    TELEGRAM_CHANNEL_ID: '', WEBHOOK_BASE_URL: '', DASHBOARD_TOKEN: '', DISCORD_SERVER_ID: '',
+    LINKEDIN_PERSON_ID: '', X_ACCOUNT: '',
+  };
   add('Config', 'set', 0, 0, {
     assignments: { assignments: Object.entries(settings).map(([name, value]) =>
       ({ id: id(name), name, type: 'string', value })) },
@@ -109,9 +116,20 @@ function main() {
   js('Return chat ID', 440, -220, 'return [{ json: { TELEGRAM_CHAT_ID: $input.first().json.TELEGRAM_CHAT_ID } }];');
   path('Config', 'Only need chat ID?', 'Return chat ID');
   const loop = add('One article', 'splitInBatches', 440, 40, { batchSize: 1, options: {} });
-  connect('Only need chat ID?', loop, 1);
+  for (const [name, method, page, y] of [
+    ['Open review', 'GET', 'review', 520], ['Submit review', 'POST', 'review', 740],
+    ['Open drafts', 'GET', 'drafts', 960],
+  ] as const) {
+    add(name, 'webhook', -260, y, {
+      httpMethod: method, path: 'sprout/' + page, responseMode: 'responseNode', options: {},
+    }, { webhookId: id(name) });
+    connect(name, 'Config');
+  }
+  test('Web request?', 220, 300, "$('Open review').isExecuted || $('Submit review').isExecuted || $('Open drafts').isExecuted");
+  connect('Only need chat ID?', 'Web request?', 1);
+  connect('Web request?', loop, 1);
 
-  note('02 · Read and deduplicate', 600, 1200, 'Use up to 12,000 characters of article text. Skip a URL with a completed review. A failed draft run alone still allows a manual retry.', 5);
+  note('02 · Read and deduplicate', 600, 1200, 'Use up to 12,000 characters of article text. Skip an article already saved or reviewed. A failed draft run alone still allows a manual retry.', 5);
   js('Start article', 660, 0, code.start);
   connect(loop, 'Start article', 1);
   add('Fetch article', 'httpRequest', 880, 0, { method: 'GET', url: '={{ $json.url }}',
@@ -128,14 +146,18 @@ function main() {
       text('grassBody', '.article-body'), text('articleBody', 'article'), text('mainBody', 'main'),
     ] }, options: { trimValues: true, cleanUpText: false } });
   js('Clean article', 1320, 0, code.article);
-  sheet('Find prior run', 'Run Log', 1540, 0, '={{ $json.article.url }}');
+  sheet('Find prior run', 'Run Log', 1540, 0, 'read', 'article_url', '={{ $json.article.url }}');
   js('Check prior decisions', 1640, 240, code.completed);
   test('Already logged?', 1760, 0, '!!$json.article_url');
   path('Start article', 'Fetch article', 'Extract HTML', 'Clean article', 'Find prior run', 'Check prior decisions', 'Already logged?', loop);
 
   note('03 · Draft and check', 1860, 2300, 'Sprout tries Gemini, Groq and OpenRouter in order. Each gets a second try after two seconds. Choose OpenAI or Anthropic in Config if you want to use a paid account. Sprout asks for one rewrite if the copy needs work.', 6);
   js('Draft input', 1980, 0, code.prepare);
-  connect('Already logged?', 'Draft input', 1);
+  sheet('Find existing draft', 'Drafts', 1760, 480, 'read', 'article_url', "={{ $('Clean article').last(0, -1).json.article.url }}");
+  test('Already saved?', 1980, 480, '!!$json.draft_id');
+  connect('Already logged?', 'Find existing draft', 1);
+  path('Find existing draft', 'Already saved?', loop);
+  connect('Already saved?', 'Draft input', 1);
   test('Free fallback?', 2200, 0, "$('Config').first().json.LLM_PROVIDER === 'free_fallback'");
   test('Use OpenAI?', 2420, 460, "$('Config').first().json.LLM_PROVIDER === 'openai'");
   path('Draft input', 'Free fallback?', 'Gemini drafts');
@@ -181,57 +203,110 @@ function main() {
   test('Needs first repair?', 4020, 0, '!$json.passed && $json.llm_retries === 0');
   path('Quality check', 'Needs first repair?', 'Draft input');
 
-  note('04 · Private review', 4220, 1350, 'Read all the drafts before you decide. Longer reviews arrive in numbered parts. You have 24 hours to respond. Keep the approval links private.', 3);
-  js('Review packet', 4240, 0, code.packet);
-  connect('Needs first repair?', 'Review packet', 1);
-  test('Multiple parts?', 4460, 0, '$json.pages.length > 0');
-  js('Numbered parts', 4680, -220, 'return $input.first().json.pages.map(text => ({ json: { text } }));');
-  send('Send review parts', 4900, -220, 'Markdown');
-  js('One decision request', 5120, 0, "return [{ json: { message: $('Review packet').last(0, -1).json.message } }];");
-  path('Review packet', 'Multiple parts?', 'Numbered parts', 'Send review parts', 'One decision request');
-  connect('Multiple parts?', 'One decision request', 1);
-  add('Approve or reject', 'telegram', 5340, 0, {
-    resource: 'message', operation: 'sendAndWait', chatId, message: '={{ $json.message }}', responseType: 'approval',
-    approvalOptions: { values: { approvalType: 'double', approveLabel: 'Approve', disapproveLabel: 'Reject' } },
-    options: { appendAttribution: false, limitWaitTime: { values: {
-      limitType: 'afterTimeInterval', resumeAmount: 24, resumeUnit: 'hours',
-    } } },
-  }, { webhookId: id('private approval') });
-  js('Read decision', 5560, 0, code.decision);
-  path('One decision request', 'Approve or reject', 'Read decision');
-
-  note('05 · Deliver and record', 5680, 1580, 'Sprout checks for an earlier decision before it sends anything. Approval posts to Discord and saves two drafts in Sheets. Each decision gets one row in Run Log.', 4);
-  sheet('Recheck after wait', 'Run Log', 5780, 0, '={{ $json.article_url }}');
-  test('Handled during wait?', 6000, 0, '!!$json.article_url');
-  js('Check other decisions', 5880, 240, code.completed);
-  path('Read decision', 'Recheck after wait', 'Check other decisions', 'Handled during wait?', loop);
-  // A Sheets miss emits an empty item. Restore the reviewed payload for the IFs and webhook.
-  js('Restore review', 6220, -220, "return [{ json: $('Read decision').last(0, -1).json }];");
-  connect('Handled during wait?', 'Restore review', 1);
-  test('Approved?', 6220, 40, "$json.decision === 'approved'");
-  connect('Restore review', 'Approved?');
-  add('Post to Discord', 'discord', 6440, -240, {
-    authentication: 'webhook', operation: 'sendLegacy',
-    content: '={{ $json.drafts.discord_announcement }}', options: { wait: true },
+  note('04 · Private review', 4220, 1200, 'Save the drafts before sending the private link. The reviewer can choose channels at any time.', 3);
+  add('Private key for draft', 'crypto', 4240, 0, {
+    action: 'generate', encodingType: 'hex', stringLength: 64, dataPropertyName: 'review_token',
   });
-  js('Two queue rows', 6660, -240, code.queue);
-  sheet('Append Publish Queue', 'Publish Queue', 6880, -240);
-  path('Approved?', 'Post to Discord', 'Two queue rows', 'Append Publish Queue', 'One run row');
-  test('Rejected?', 6440, 200, "$json.decision === 'rejected'");
-  connect('Approved?', 'Rejected?', 1);
-  js('Rejection row', 6660, 160, `const { article_url, reason } = $('Read decision').last(0, -1).json;
-return [{ json: { date: new Date().toISOString(), article_url, reason } }];`);
-  sheet('Append Rejected', 'Rejected', 6880, 160);
-  path('Rejected?', 'Rejection row', 'Append Rejected', 'One run row');
-  connect('Rejected?', 'One run row', 1);
-  js('One run row', 7100, 0, code.log);
-  sheet('Append Run Log', 'Run Log', 7320, 0);
-  test('No drafts?', 7540, 0, "$json.decision === 'llm_failed'");
-  js('Failure notice', 7760, -220, code.notice);
-  send('Alert drafting failure', 7980, -220, 'HTML');
-  path('One run row', 'Append Run Log', 'No drafts?', 'Failure notice', 'Alert drafting failure', loop);
-  connect('No drafts?', loop, 1);
-  note('06 · No drafts', 7480, 760, 'If no service can finish the drafts, Sprout records the problem and sends an alert. You can try the same link again.', 3);
+  js('Draft row', 4460, 0, review.saveDraft);
+  sheet('Save draft', 'Drafts', 4680, 0);
+  js('Review packet', 4900, 0, review.packet);
+  send('Send review link', 5120, 0, 'HTML');
+  connect('Needs first repair?', 'Private key for draft', 1);
+  path('Private key for draft', 'Draft row', 'Save draft', 'Review packet', 'Send review link', loop);
+  sheet('Append Run Log', 'Run Log', 4040, 540);
+  js('Failure notice', 4260, 540, code.notice);
+  send('Alert drafting failure', 4480, 540, 'HTML');
+  path('Append Run Log', 'Failure notice', 'Alert drafting failure', loop);
+
+  note('05 · Check the private link', 400, 1400, 'Read the latest saved copy and check the link again for every decision. The drafts page has its own private key.', 5, 840);
+  js('Read request', 440, 1120, review.request);
+  test('Valid request?', 660, 1120, '!!$json.lookup');
+  test('Drafts page?', 880, 1120, "$json.lookup === 'dashboard'");
+  path('Web request?', 'Read request', 'Valid request?', 'Drafts page?');
+  connect('Valid request?', 'Show page', 1);
+  sheet('List drafts', 'Drafts', 1100, 1460, 'read');
+  js('Recent drafts', 1320, 1460, "return $input.all().map(({json}) => ({json: {...json, view: 'dashboard'}}));");
+  path('Drafts page?', 'List drafts', 'Recent drafts', 'Show page');
+  sheet('Load draft', 'Drafts', 1100, 1120, 'read', 'draft_id', '={{ $json.draft_id }}');
+  connect('Drafts page?', 'Load draft', 1);
+  js('Check review', 1320, 1120, review.authorize);
+  test('New decision?', 1540, 1120, '!!$json.decision');
+  test('Approved?', 1760, 1120, "$json.decision === 'approved'");
+  path('Load draft', 'Check review', 'New decision?', 'Approved?');
+  connect('New decision?', 'Show page', 1);
+  js('Close review', 1980, 1460, 'const {row, decided_at} = $input.first().json; return [{json:{draft_id:row.draft_id, rejected_at:decided_at}}];');
+  sheet('Save rejection', 'Drafts', 2200, 1460, 'update');
+  connect('Approved?', 'Close review', 1);
+  path('Close review', 'Save rejection', 'Decision row');
+
+  note('06 · Share selected posts', 1980, 2000, 'Try each selected channel once. Save each result separately. Leave X_ACCOUNT empty to save the X thread in Publish Queue.', 4, 840);
+  js('Selected channels', 1980, 1120, review.jobs);
+  const each = add('One channel', 'splitInBatches', 2200, 1120, { batchSize: 1, options: {} });
+  path('Approved?', 'Selected channels', each);
+  const isolate = { onError: 'continueRegularOutput', alwaysOutputData: true };
+  test('Discord?', 2460, 1380, "$json.channel === 'discord'");
+  test('LinkedIn?', 2680, 1600, "$json.channel === 'linkedin'");
+  test('Telegram?', 2900, 1820, "$json.channel === 'telegram'");
+  test('X connected?', 3120, 2040, "!!$('Config').first().json.X_ACCOUNT?.trim()");
+  connect(each, 'Discord?', 1);
+  connect('Discord?', 'LinkedIn?', 1);
+  connect('LinkedIn?', 'Telegram?', 1);
+  connect('Telegram?', 'X connected?', 1);
+  add('Post to Discord', 'discord', 3360, 1380, {
+    authentication: 'webhook', operation: 'sendLegacy', content: '={{ $json.text }}', options: { wait: true },
+  }, isolate);
+  add('Post to LinkedIn', 'linkedIn', 3360, 1600, {
+    authentication: 'standard', resource: 'post', operation: 'create', postAs: 'person',
+    person: "={{ $('Config').first().json.LINKEDIN_PERSON_ID }}", text: '={{ $json.text }}',
+    shareMediaCategory: 'NONE', additionalFields: {},
+  }, isolate);
+  add('Post to Telegram', 'telegram', 3360, 1820, {
+    resource: 'message', operation: 'sendMessage', chatId: "={{ $('Config').first().json.TELEGRAM_CHANNEL_ID }}",
+    text: '={{ $json.text }}', additionalFields: { parse_mode: 'HTML', appendAttribution: false, disable_web_page_preview: true },
+  }, isolate);
+  for (const name of ['Discord', 'LinkedIn', 'Telegram']) path(name + '?', 'Post to ' + name, 'Channel result');
+
+  js('Queue row', 3360, 2040, review.queue);
+  sheet('Append Publish Queue', 'Publish Queue', 3580, 2040, 'append', undefined, undefined, isolate);
+  connect('X connected?', 'Queue row', 1);
+  path('Queue row', 'Append Publish Queue', 'Channel result');
+  js('Next X post', 3360, 2340, review.nextTweet);
+  test('Reply on X?', 3580, 2340, '!!$json.parent');
+  path('X connected?', 'Next X post', 'Reply on X?');
+  for (const [index, name] of ['Reply on X', 'Post to X'].entries()) {
+    add(name, 'twitter', 3800, 2260 + index * 220, {
+      resource: 'tweet', operation: 'create', text: '={{ $json.text }}',
+      additionalFields: index ? {} : { inReplyToStatusId: locator('={{ $json.parent }}') },
+    }, isolate);
+    connect('Reply on X?', name, index);
+    connect(name, 'X receipt');
+  }
+  js('X receipt', 4020, 2340, review.receipt);
+  test('More X posts?', 4240, 2340, '$json.more');
+  path('X receipt', 'More X posts?', 'Next X post');
+  connect('More X posts?', 'Channel result', 1);
+
+  js('Channel result', 4480, 1600, review.outcome);
+  sheet('Save channel result', 'Drafts', 4700, 1600, 'update', undefined, undefined, isolate);
+  js('Confirm save', 4920, 1600, `const saved = $input.first().json;
+const patch = $('Channel result').last(0, -1).json;
+return [{json: {...patch, unsaved: !!saved.error || saved.draft_id !== patch.draft_id}}];`);
+  path('Channel result', 'Save channel result', 'Confirm save', each);
+  js('Decision row', 4480, 1120, review.log);
+  sheet('Log decision', 'Run Log', 4700, 1120);
+  js('Results', 4920, 1120, "return [{json: {view:'result'}}];");
+  path(each, 'Decision row', 'Log decision', 'Results', 'Show page');
+  js('Show page', 5160, 1120, review.page);
+  add('Return page', 'respondToWebhook', 5380, 1120, {
+    respondWith: 'text', responseBody: '={{ $json.html }}', options: {
+      responseCode: '={{ $json.status }}', responseHeaders: { entries: [
+        { name: 'Content-Type', value: 'text/html; charset=utf-8' },
+        { name: 'Cache-Control', value: 'no-store' }, { name: 'Referrer-Policy', value: 'no-referrer' },
+        { name: 'X-Frame-Options', value: 'DENY' },
+      ] },
+    },
+  });
+  connect('Show page', 'Return page');
   return workflow;
 }
 

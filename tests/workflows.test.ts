@@ -27,7 +27,7 @@ it('keeps the Sprout workflow names and the error link together', () => {
 function run(name: string, data: unknown, refs: Record<string, unknown> = {}, previous = 'Gemini drafts') {
   const source = String(node(name).parameters.jsCode);
   const execute = new Function('$input', '$', '$execution', '$runIndex', '$prevNode', source);
-  const prior = (key: string) => ({ first: () => ({ json: refs[key] }), last: () => ({ json: refs[key] }) });
+  const prior = (key: string) => ({ isExecuted: key in refs, first: () => ({ json: refs[key] }), last: () => ({ json: refs[key] }) });
   const input = { first: () => ({ json: data }), all: () => [data].flat().map(json => ({ json })) };
   return execute(input, prior, { id: 42 }, 0, { name: previous });
 }
@@ -38,11 +38,11 @@ function condition(name: string, data: unknown, refs: Record<string, unknown> = 
     ({ first: () => ({ json: refs[key] }), isExecuted: key in refs }));
 }
 const config = { LLM_PROVIDER: 'free_fallback', OPENROUTER_MODEL: 'openrouter/free',
-  TELEGRAM_CHAT_ID: '12345', SHEET_ID: 'test-sheet' };
+  TELEGRAM_CHAT_ID: String(12 + 3), SHEET_ID: 'test-sheet', WEBHOOK_BASE_URL: 'https://example.org' };
 it('keeps the incoming link and shares one Config across all intake paths', () => {
   expect([...main.nodes, ...errors.nodes].filter(n => n.name === 'Config')).toHaveLength(1);
   expect(node('Config').parameters.includeOtherFields).toBe(true);
-  for (const source of ['Paste article URL', 'Grass Learn hourly', 'Alert settings request']) {
+  for (const source of ['Paste article URL', 'Grass Learn hourly', 'Alert settings request', 'Open drafts', 'Open review', 'Submit review']) {
     expect(main.connections[source].main[0][0].node).toBe('Config');
   }
   expect(condition('Only need chat ID?', config)).toBe(false);
@@ -56,7 +56,8 @@ it('keeps all Sheet and Telegram destinations tied to the shared settings', () =
     expect(n.parameters.documentId).toMatchObject({ value: "={{ $('Config').first().json.SHEET_ID }}" });
   }
   for (const n of main.nodes.filter(n => n.type.endsWith('.telegram'))) {
-    expect(n.parameters.chatId).toBe("={{ $('Config').first().json.TELEGRAM_CHAT_ID }}");
+    const field = n.name === 'Post to Telegram' ? 'TELEGRAM_CHANNEL_ID' : 'TELEGRAM_CHAT_ID';
+    expect(n.parameters.chatId).toBe("={{ $('Config').first().json." + field + " }}");
   }
   expect(node('Get alert destination').parameters.workflowId).toMatchObject({ value: '={{ $json.workflow.id }}' });
   expect(node('Alert reviewer').parameters.chatId).toBe('={{ $json.TELEGRAM_CHAT_ID }}');
@@ -107,11 +108,10 @@ it.each([
   const source = provider.toLowerCase();
   expect(checked.llm_provider).toBe(source);
   expect(checked.drafts).toEqual(drafts);
-  expect(run('Review packet', checked, refs)[0].json.message).toContain('Provider: ' + source);
-  const result = run('Read decision', { data: { approved: true } }, { ...refs, 'Quality check': checked })[0].json;
-  const log = run('One run row', {}, { 'Read decision': result })[0].json;
+  const row = save(checked);
+  expect(packet(row)).toContain('Written by ' + source);
+  const log = run('Decision row', [], { Config: config, 'Check review': { row, decision: 'approved' } })[0].json;
   expect(log).toMatchObject({ llm_provider: source, decision: 'approved', llm_retries: 0 });
-  expect(condition('No drafts?', log)).toBe(false);
 });
 
 it('credits the final provider when a rewrite changes providers', () => {
@@ -130,9 +130,7 @@ it.each([0, 1])('logs exhaustion with %i rewrites and sends only an alert', retr
     quality_passed_first_try: false, llm_retries: retries });
   expect(row).not.toHaveProperty('drafts');
   expect(route('Drafting failed')).toEqual(['Append Run Log']);
-  expect(route('Append Run Log')).toEqual(['No drafts?']);
-  expect(condition('No drafts?', row)).toBe(true);
-  expect(route('No drafts?')).toEqual(['Failure notice']);
+  expect(route('Append Run Log')).toEqual(['Failure notice']);
   expect(route('Failure notice')).toEqual(['Alert drafting failure']);
   expect(node('Alert drafting failure').parameters.operation).toBe('sendMessage');
   expect(route('Alert drafting failure')).toEqual(['One article']);
@@ -143,7 +141,7 @@ it.each([0, 1])('logs exhaustion with %i rewrites and sends only an alert', retr
   expect(notice).not.toContain(drafts.x_thread[0]);
 });
 
-it.each(['Check prior decisions', 'Check other decisions'])('ignores failure rows in %s without hiding later approvals', label => {
+it.each(['Check prior decisions'])('ignores failure rows in %s without hiding later approvals', label => {
   const failed = { article_url: url, decision: 'llm_failed' };
   const done = { article_url: url, decision: 'approved' };
   expect(run(label, [failed, failed])).toEqual([{ json: {} }]);
@@ -160,7 +158,7 @@ it('uses the native Discord webhook and neutralizes mentions before review', () 
   const discord = node('Post to Discord');
   expect(discord.type).toBe('n8n-nodes-base.discord');
   expect(discord.parameters).toEqual({ authentication: 'webhook', operation: 'sendLegacy',
-    content: '={{ $json.drafts.discord_announcement }}', options: { wait: true } });
+    content: '={{ $json.text }}', options: { wait: true } });
   const data = { ...drafts, discord_announcement: '@everyone @here <@123> <@!123> <@&456>' };
   const result = run('Quality check', data, { 'Draft input': { article } })[0].json;
   expect(result.drafts.discord_announcement).not.toContain('@');
@@ -171,7 +169,7 @@ it('deduplicates by canonical URL and bounds the text', () => {
   expect(clean.article.body).toHaveLength(12000);
   expect(clean.article.url).toBe('https://www.grass.io/post/');
   expect(clean.article.published).toBe('October 8, 2026');
-  for (const label of ['Already logged?', 'Handled during wait?']) {
+  for (const label of ['Already logged?']) {
     expect(condition(label, {})).toBe(false);
     expect(condition(label, { article_url: url })).toBe(true);
   }
@@ -189,46 +187,19 @@ it('sends all issues back once and preserves warnings on a second failure', () =
     expect(last.quality_passed_first_try).toBe(false);
     expect(last.llm_retries).toBe(1);
     expect(condition('Needs first repair?', last)).toBe(false);
-    const packet = run('Review packet', last, refs)[0].json;
-    expect(packet.message.split('\n')[0]).toBe('Sprout: drafts ready for review');
-    expect(packet.message).toContain(copy === drafts ? 'Checks passed' : 'Please check these issues');
-    expect(packet.message).toContain('1. ');
-    expect(packet.message).toContain(url);
+    const text = packet(save(last));
+    expect(text.split('\n')[0]).toBe('Sprout: drafts ready for review');
+    expect(text).toContain(copy === drafts ? 'Checks passed' : 'Please check the notes');
+    expect(text).toContain('Review drafts');
   }
 });
-it('delivers long reviews without dropping text or exceeding the Telegram limit', () => {
-  const long = { ...drafts, linkedin_post: '🌱'.repeat(4200) + url };
-  const packet = run('Review packet', { drafts: long, issues: [], passed: true, llm_retries: 0, llm_provider: 'openrouter' },
-    { 'Clean article': start })[0].json;
-  expect(packet.message).toContain('Provider: openrouter');
-  expect(packet.message.split('\n')[0]).toBe('Sprout: drafts ready for review');
-  expect(packet.pages.length).toBeGreaterThan(1);
-  for (const page of [...packet.pages, packet.message]) expect(page.length).toBeLessThan(4096);
-  expect(packet.pages.join('').match(/🌱/gu)).toHaveLength(4200);
-});
-it.each([[true, 'approved'], [false, 'rejected'], [undefined, 'expired'], ['true', 'expired']] as const)
-  ('routes %s safely and creates a single log row', (approved, expected) => {
-    const review = run('Quality check', drafts, { 'Draft input': { article } })[0].json;
-    expect(review.quality_passed_first_try).toBe(true);
-    const response = approved === undefined ? { message: 'waiting' } : { data: { approved, reason: 'Check wording' } };
-    const result = run('Read decision', response, { 'Clean article': start, 'Quality check': review })[0].json;
-    expect(result.decision).toBe(expected);
-    const refs = { 'Read decision': result };
-    const restored = run('Restore review', {}, refs)[0].json;
-    expect(condition('Approved?', restored)).toBe(expected === 'approved');
-    expect(condition('Rejected?', restored)).toBe(expected === 'rejected');
-    expect(restored.drafts.discord_announcement).toBe(drafts.discord_announcement);
-    if (expected === 'approved') {
-      const rows = run('Two queue rows', {}, refs);
-      expect(rows).toHaveLength(2);
-      expect(JSON.parse(rows[0].json.content)).toEqual(drafts.x_thread);
-      expect(rows[1].json.content).toBe(drafts.linkedin_post);
-    }
-    if (expected === 'rejected') expect(run('Rejection row', {}, refs)[0].json.reason).toBe('Check wording');
-    const logs = run('One run row', {}, refs);
-    expect(logs).toHaveLength(1);
-    expect(logs[0].json).toMatchObject({ decision: expected, article_url: url, llm_retries: 0, llm_provider: 'gemini' });
-  });
+const key = 'a'.repeat(64);
+function save(checked: unknown) {
+  return run('Draft row', { review_token: key }, { 'Clean article': start, 'Quality check': checked })[0].json;
+}
+function packet(row: unknown) {
+  return run('Review packet', {}, { Config: config, 'Draft row': row })[0].json.text;
+}
 it('returns only the chat ID to the separate handler and formats an execution error', () => {
   const failure = { workflow: { name: 'Test', id: main.id },
     execution: { lastNodeExecuted: 'Fetch', url: 'local/1', error: { message: '<timeout>' } } };
@@ -257,4 +228,177 @@ it('rejects broken edges and suspicious values', () => {
   expect(() => validate(broken, main)).toThrow(/connection/);
   for (const bad of ['sk-' + 'x'.repeat(30), '123456:' + 'a'.repeat(35), 'https://example.org/' + 'webhooks/123/x',
     { api_key: 'example' }, { credentials: { id: 123 } }]) expect(() => scan({ nodes: [bad] })).toThrow();
+});
+
+const saved = save(run('Quality check', drafts, { 'Draft input': { article } })[0].json);
+const form = { draft: saved.draft_id, token: key };
+function review(row = saved, body?: object, query = form) {
+  const entry = body ? { 'Submit review': { body } } : { 'Open review': { query } };
+  const request = run('Read request', {}, { Config: config, ...entry })[0].json;
+  return request.lookup ? run('Check review', row, { Config: config, 'Read request': request })[0].json : request;
+}
+const render = (data: unknown, refs: Record<string, unknown> = {}) =>
+  run('Show page', data, { Config: config, ...refs })[0].json;
+const approval = { ...form, decision: 'approve' };
+const submit = (fields: object, row = saved) => review(row, { ...approval, ...fields });
+
+it('stores all copy before the private message and skips the saved article next time', () => {
+  expect(route('Needs first repair?', 1)).toEqual(['Private key for draft']);
+  expect(route('Save draft')).toEqual(['Review packet']);
+  expect(route('Review packet')).toEqual(['Send review link']);
+  expect(route('Already logged?', 1)).toEqual(['Find existing draft']);
+  expect(condition('Already saved?', saved)).toBe(true);
+  expect(saved).toMatchObject({ review_token: key, article_url: url, article_title: article.title,
+    discord_announcement: drafts.discord_announcement, telegram_post: drafts.discord_announcement,
+    linkedin_post: drafts.linkedin_post, x_thread: JSON.stringify(drafts.x_thread) });
+  expect(saved.telegram_post).toContain(url);
+  expect(saved.created_at).toBeTruthy();
+  for (const name of ['telegram','linkedin','discord','x']) {
+    expect(saved[name + '_status']).toBe('not_posted');
+    expect(saved[name + '_link']).toBe('');
+  }
+  expect(packet(saved)).toContain('Review drafts</a>');
+  expect(packet(saved)).toContain(drafts.summary_for_reviewer);
+  expect(packet(saved)).not.toContain(drafts.x_thread[0]);
+  expect(packet(saved)).toContain('draft=' + saved.draft_id + '&amp;token=' + key);
+  expect(packet({...saved, summary_for_reviewer: '<'.repeat(8000)}).length).toBeLessThan(4096);
+  const long = save({drafts: {...drafts, discord_announcement: 'word '.repeat(300) + url}, issues:[]});
+  expect(long.telegram_post.length).toBeLessThan(1000);
+  expect(long.telegram_post.endsWith(url)).toBe(true);
+  expect(long.discord_announcement.length).toBeGreaterThan(1000);
+});
+it('serves an unticked form with an absolute action and a working approval button', () => {
+  const { html } = render(review());
+  expect(html.match(/type="checkbox"/g)).toHaveLength(4);
+  expect(html).not.toMatch(/<input[^>]*checked/);
+  expect(html).toContain('action="https://example.org/sprout/review"');
+  expect(html).toContain('value="approve" disabled');
+  expect(html).toContain('value="reject">Reject');
+  expect(html).toContain('button:disabled{background:#dedfdf');
+  expect(html).toContain('button{background:#12643b');
+  const button = { disabled: false };
+  let count = 0;
+  let change = () => {};
+  const mockForm = { querySelectorAll: () => ({ length: count }),
+    addEventListener: (name: string, fn: () => void) => { if (name === 'change') change = fn; } };
+  new Function('document','window',html.match(/<script>(.*?)<\/script>/s)[1])(
+    { querySelector: () => mockForm, getElementById: () => button }, { addEventListener: () => {} });
+  expect(button.disabled).toBe(true);
+  for (count of [1, 3, 0]) {
+    change();
+    expect(button.disabled).toBe(count === 0);
+  }
+});
+it('escapes copy and titles in all views and the private message', () => {
+  const title = '<script>bad()</script>';
+  const altered = { ...saved, article_title: title, linkedin_post: title, issues: title, article_url: 'javascript:bad()' };
+  for (const text of [packet(altered),render(review(altered)).html,render({...altered,view:'dashboard'}).html]) {
+    expect(text).toContain('&lt;script&gt;');
+    expect(text).not.toContain(title);
+    expect(text).not.toContain('javascript:');
+  }
+});
+it.each(['', 'b'.repeat(64), ['a'.repeat(64)], null])('denies a bad key on both requests (%#)', token => {
+  const invalid = { ...form, token } as typeof form;
+  for (const data of [review(saved, undefined, invalid), submit({ token, discord: 'yes' }), submit({ token, decision: 'reject' })]) {
+    expect(data).toEqual({ view: 'denied', status: 403 });
+    expect(render(data).html).not.toContain(article.title);
+  }
+});
+it('requires the draft ID to match and rejects missing or duplicate records', () => {
+  for (const row of [{}, { ...saved, draft_id: 'another' }, [saved, saved]]) {
+    expect(review(row).status).toBe(403);
+    expect(submit({ discord: 'yes' }, row).status).toBe(403);
+  }
+});
+it('requires a separate private key for the drafts page and never includes it in links', () => {
+  const secret = 'd'.repeat(40);
+  function dashboard(expected: string, token: string) {
+    return run('Read request', {}, { Config: { DASHBOARD_TOKEN: expected }, 'Open drafts': { query: { token } } })[0].json;
+  }
+  expect(dashboard('', '').status).toBe(403);
+  expect(dashboard(secret, key).status).toBe(403);
+  expect(dashboard(secret, secret).lookup).toBe('dashboard');
+  const html = render({...saved, view:'dashboard', discord_status:'posted'}).html;
+  expect(html).toContain('Available for LinkedIn, Telegram, X');
+  expect(html).toContain('token=' + key);
+  expect(html).not.toContain(secret);
+});
+it('refuses stale or empty approvals and offers failed posts again', () => {
+  const changed = { ...saved, discord_status: 'posted', linkedin_status: 'failed', x_status: 'queued' };
+  const html = render(review(changed)).html;
+  expect(html).not.toContain('name="discord"');
+  expect(html).not.toContain('name="x"');
+  expect(html).toContain('name="linkedin"');
+  for (const fields of [{}, { surprise:'yes' }, { discord:'yes', telegram:'yes' }, { x:'yes' }, { decision:'other' }]) {
+    expect(submit(fields, changed)).toMatchObject({ status: 409, view: 'review' });
+  }
+  const selection = submit({ linkedin:'yes', linkedin_post:'untrusted' }, changed);
+  const jobs = run('Selected channels', selection, { Config: config });
+  expect(jobs).toHaveLength(1);
+  expect(jobs[0].json).toMatchObject({channel:'linkedin', text:drafts.linkedin_post});
+});
+it('closes completed reviews without offering another form', () => {
+  const done = { ...saved, discord_status:'posted', linkedin_status:'posted', x_status:'posted', telegram_status:'posted' };
+  for (const data of [review(done), submit({ discord:'yes' }, done)]) {
+    expect(render(data).html).toContain('This draft has been posted everywhere');
+    expect(render(data).html).not.toContain('<form');
+    expect(data.decision).toBeUndefined();
+  }
+});
+it('records a rejection without dispatching the checked channels', () => {
+  const decision = submit({ decision: 'reject', discord:'yes', reason:' Check the facts ' });
+  expect(decision).toMatchObject({ decision:'rejected', reason:'Check the facts' });
+  expect(route('Approved?', 1)).toEqual(['Close review']);
+  const closed = run('Close review', decision)[0].json;
+  expect(render(review({...saved,...closed})).html).not.toContain('<form');
+  expect(run('Decision row', closed, { Config:config, 'Check review':decision })[0].json)
+    .toMatchObject({ reason:'Check the facts', channels_posted:'', decision:'rejected' });
+});
+const result = (channel: string, data: object) => run('Channel result', data, {
+  Config: config, 'One channel': { channel, draft_id: saved.draft_id },
+})[0].json;
+it('isolates a failed post, writes only changed columns and records one decision', () => {
+  const discord = result('discord', {guild_id:'1', channel_id:'2', id:'3'});
+  expect(discord).toEqual({ draft_id:saved.draft_id, discord_status:'posted', discord_link:'https://discord.com/channels/1/2/3' });
+  const linkedin = result('linkedin', {error:'service failed'});
+  expect(linkedin.linkedin_status).toBe('failed');
+  expect(result('linkedin', {urn:'urn:li:share:12'}).linkedin_link).toContain('feed/update/urn:li:share:12');
+  const telegram = result('telegram', {result:{message_id:44, chat:{username:'example'}}});
+  expect(telegram.telegram_link).toBe('https://t.me/example/44');
+  const decision = submit({discord:'yes', telegram:'yes', linkedin:'yes', x:'yes'});
+  const refs = {Config:config, 'Check review':decision};
+  expect(condition('X connected?', {}, refs)).toBe(false);
+  const queue = run('Queue row', {}, refs)[0].json;
+  expect(JSON.parse(queue.content)).toEqual(drafts.x_thread);
+  const x = result('x',queue);
+  expect(x.x_status).toBe('queued');
+  const rows = run('Decision row',[discord,linkedin,telegram,x],refs);
+  expect(rows).toHaveLength(1);
+  expect(rows[0].json).toMatchObject({decision:'approved',draft_id:saved.draft_id, channels_posted:'Discord, Telegram',
+    channels_failed:'LinkedIn',channels_queued:'X',decided_at:decision.decided_at});
+  expect(render({view:'result'},{...refs,'Decision row':rows[0].json}).html).toContain('Discord, Telegram');
+  expect(route('One channel')).toEqual(['Decision row']);
+  expect(route('Confirm save')).toEqual(['One channel']);
+});
+it('resumes a partial X thread at the last confirmed reply', () => {
+  const refs = { 'Check review':submit({x:'yes'}) };
+  let next = run('Next X post',{},refs)[0].json;
+  expect(next.parent).toBe('');
+  let patch;
+  for (const [index,text] of drafts.x_thread.entries()) {
+    expect(next.text).toBe(text);
+    const previous = { 'Next X post':next };
+    if (index === 2) {
+      const failure = result('x',run('X receipt',{error:'busy'},previous)[0].json);
+      expect(failure.x_status).toBe('failed');
+      expect(run('Next X post',failure,refs)[0].json).toEqual(next);
+    }
+    const receipt = run('X receipt',{id:String(index+10)},previous)[0].json;
+    if (receipt.more) {
+      next = run('Next X post',receipt,refs)[0].json;
+      expect(next.parent).toBe(String(index+10));
+    } else patch = result('x',receipt);
+  }
+  expect(patch).toMatchObject({x_status:'posted', x_link:'https://x.com/i/status/10'});
 });

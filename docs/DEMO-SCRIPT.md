@@ -1,16 +1,15 @@
 # Show Sprout in two minutes
 
-Open [the Grass article](https://www.grass.io/learn/introducing-the-grass-contents-api/), Sprout, a private Telegram chat, a test Discord channel and the spreadsheet. Use a fresh test sheet so the article can run. Hide keys, account details and private links. If you cut a long wait, show a short caption saying “Waiting for the drafts”.
+Open the [Grass article](https://www.grass.io/learn/introducing-the-grass-contents-api/), Sprout, Telegram, a test channel and your spreadsheet. Hide private links, account details and the review key. Use a fresh sheet and keep X disconnected for this example.
 
 | Time | Show | Say |
 | --- | --- | --- |
-| 0:00 to 0:15 | Start on the article and switch to Sprout. | “Grass estimates that content and community work takes ten hours per cycle. The goal is two. I built Sprout to handle one part of that work, sharing a blog post across three channels.” |
-| 0:15 to 0:30 | Open **Paste article URL** and choose **Manual test**. Point to **Grass Learn hourly**. | “I can paste a link or let Sprout check the blog every hour. It skips articles someone has already reviewed.” |
-| 0:30 to 0:46 | Open the step that wrote the drafts. Show its four results. | “Sprout tries Gemini first. Groq and OpenRouter can take over. Each gets the same instructions for writing in the voice of Grass. Here are three drafts and a short note about the angle.” |
-| 0:46 to 1:00 | Open **Quality check** and point to the rewrite step. | “Sprout checks the length, the wording and the article link. It asks for one rewrite and shows me anything that still needs attention.” |
-| 1:00 to 1:20 | Scroll through Telegram. Compare the figures with the article. Approve only if the copy is safe to share. | “Here’s who wrote the drafts. I’m checking that the speed comparison covers 50 pages, even though the full test covered 100. I’m happy to share this version in our test channel.” |
-| 1:20 to 1:32 | Switch to Discord. | “Here’s the announcement I just approved. Nothing gets posted if I reject the drafts or let the request expire.” |
-| 1:32 to 1:47 | Show both rows in **Publish Queue** and the matching row in **Run Log**. | “The X and LinkedIn drafts are ready for me to publish. This row shows who wrote them, whether they needed a rewrite, my decision and the time including the wait.” |
-| 1:47 to 2:00 | End on the review beside the workflow. | “I’d rather spend my time checking claims than counting characters. The next step is to time real reviews and see how much of that ten hour cycle Sprout saves.” |
+| 0:00 to 0:15 | Start with the article. | “I built Sprout to help a team like Grass share one story across four channels. I still decide what goes out.” |
+| 0:15 to 0:30 | Choose **Manual test**. | “I can paste a link or let Sprout check the blog every hour. It skips articles already saved.” |
+| 0:30 to 0:48 | Show the writing steps and checks. | “Sprout tries Gemini, Groq and OpenRouter in order. Each gets the same writing guide. Sprout checks the wording and links and can ask for one rewrite.” |
+| 0:48 to 1:10 | Open **Review drafts** in Telegram. | “Here is my private link. The team tested 100 pages but compared speed on just 50. I want to see that distinction in the drafts.” |
+| 1:10 to 1:28 | Select the test channel and X. Approve only safe copy. | “Nothing starts selected. I can send this announcement now and come back for the rest.” |
+| 1:28 to 1:45 | Show the results, message and queue. | “Here is the post. X is disconnected, so Sprout saved the thread for me. The log records my decision and the time.” |
+| 1:45 to 2:00 | Reopen from the drafts page. | “I can see what is left. I can approve another channel or leave a reason and reject the rest.” |
 
-If a draft needs work, show the rejection. Use another reviewed article for the approval. Keep the recording honest about which steps ran live.
+If a step fails, show what happened. Keep the recording clear about what ran live.
