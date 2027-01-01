@@ -13,6 +13,16 @@ const article = { title: 'API [test] *example*', url, body: 'Public URL retrieva
 const start = { article, started_at: new Date(0).toISOString() };
 const node = (name: string) => [...main.nodes, ...errors.nodes].find(n => n.name === name)!;
 
+it('keeps the Sprout workflow names and the error link together', () => {
+  expect(main.name).toBe('Sprout: Blog to Social');
+  expect(errors.name).toBe('Sprout: Error Alerts');
+  expect(main.settings.errorWorkflow).toBe(errors.id);
+  const pkg = read('package.json');
+  expect(pkg.name).toBe('sproutcontentengine');
+  expect(pkg.description).toBe("Turn one blog post into approved posts for every channel, in your brand's voice.");
+  expect(readFileSync('README.md', 'utf8').replaceAll('\r\n', '\n')).toMatch('# Sprout\n\n' + pkg.description);
+});
+
 // Exercise the checked-in JS with the small subset of the n8n context it consumes.
 function run(name: string, data: unknown, refs: Record<string, unknown> = {}, previous = 'Gemini drafts') {
   const source = String(node(name).parameters.jsCode);
@@ -127,6 +137,7 @@ it.each([0, 1])('logs exhaustion with %i rewrites and sends only an alert', retr
   expect(node('Alert drafting failure').parameters.operation).toBe('sendMessage');
   expect(route('Alert drafting failure')).toEqual(['One article']);
   const notice = run('Failure notice', row, refs)[0].json.text;
+  expect(notice.split('\n')[0]).toBe('Sprout: run failed');
   expect(notice).toContain(url);
   expect(notice).not.toContain('private failure details');
   expect(notice).not.toContain(drafts.x_thread[0]);
@@ -179,7 +190,8 @@ it('sends all issues back once and preserves warnings on a second failure', () =
     expect(last.llm_retries).toBe(1);
     expect(condition('Needs first repair?', last)).toBe(false);
     const packet = run('Review packet', last, refs)[0].json;
-    expect(packet.message).toContain(copy === drafts ? 'PASS' : 'CHECK BEFORE APPROVING');
+    expect(packet.message.split('\n')[0]).toBe('Sprout: drafts ready for review');
+    expect(packet.message).toContain(copy === drafts ? 'Checks passed' : 'Please check these issues');
     expect(packet.message).toContain('1. ');
     expect(packet.message).toContain(url);
   }
@@ -189,6 +201,7 @@ it('delivers long reviews without dropping text or exceeding the Telegram limit'
   const packet = run('Review packet', { drafts: long, issues: [], passed: true, llm_retries: 0, llm_provider: 'openrouter' },
     { 'Clean article': start })[0].json;
   expect(packet.message).toContain('Provider: openrouter');
+  expect(packet.message.split('\n')[0]).toBe('Sprout: drafts ready for review');
   expect(packet.pages.length).toBeGreaterThan(1);
   for (const page of [...packet.pages, packet.message]) expect(page.length).toBeLessThan(4096);
   expect(packet.pages.join('').match(/🌱/gu)).toHaveLength(4200);
@@ -225,7 +238,7 @@ it('returns only the chat ID to the separate handler and formats an execution er
   const dest = run('Return chat ID', { ...failure, ...config })[0].json;
   expect(dest).toEqual({ TELEGRAM_CHAT_ID: config.TELEGRAM_CHAT_ID });
   const alert = run('Format incident', dest, { 'Workflow failed': failure })[0].json;
-  expect(alert.text).toContain('Test\nNode: Fetch\nError: &lt;timeout&gt;\nlocal/1');
+  expect(alert.text).toBe('Sprout: run failed\nTest\nStep: Fetch\nError: &lt;timeout&gt;\nlocal/1');
   expect(alert.TELEGRAM_CHAT_ID).toBe(config.TELEGRAM_CHAT_ID);
 });
 it('rejects project variables, extra settings and a webhook in the export', () => {

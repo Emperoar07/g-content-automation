@@ -1,106 +1,128 @@
-# How one article moves through n8n
+# How Sprout works
+
+Sprout turns one article into three drafts. Grass is the example brand. Its blog supplies the articles and its writing guide sets the tone. A reviewer makes the final decision in Telegram.
 
 ```mermaid
 flowchart TD
-    Feed["RSS Feed Trigger"] --> Config["Config"]
-    URL["Manual Trigger + URL"] --> Config
-    Config -->|Article| Batch["One article at a time"]
-    Batch --> Fetch["HTTP Request → HTML → Clean article"]
-    Fetch --> Seen{"URL in Run Log?"}
-    Seen -->|Yes| Next["Advance to next item"]
-    Seen -->|No| Provider{"LLM_PROVIDER"}
-    Provider -->|openai| O["Basic LLM Chain + OpenAI + parser"]
-    Provider -->|anthropic| A["Basic LLM Chain + Anthropic + parser"]
-    O --> Check["Quality check"]
-    A --> Check
-    Check --> Retry{"First failure?"}
-    Retry -->|Yes| Repair["Attach previous drafts and issues"]
-    Repair --> Provider
-    Retry -->|No| Wait["Telegram · send and wait up to 24 hours"]
-    Wait --> Again{"Logged during wait?"}
-    Again -->|Yes| Next
-    Again -->|No| Decision{"Decision"}
-    Decision -->|True| Discord["Discord webhook"]
-    Discord --> Queue["Append two ready rows"]
-    Decision -->|False| Rejected["Append Rejected"]
-    Decision -->|No response| Log["Append one Run Log row"]
+    Feed["Grass blog"] --> Config["Config"]
+    Manual["Pasted link"] --> Config
+    Config --> Start["Read one article and check the log"]
+    Start -->|Already reviewed| Next["Move to the next article"]
+    Start -->|New or failed before| Choice{"Which service?"}
+    Choice -->|Default| Gemini["Gemini"]
+    Gemini -->|Two failed attempts| Groq["Groq"]
+    Groq -->|Two failed attempts| Router["OpenRouter"]
+    Choice -->|Paid account selected| Paid["OpenAI or Anthropic"]
+    Gemini -->|Success| Check["Check the drafts"]
+    Groq -->|Success| Check
+    Router -->|Success| Check
+    Paid -->|Success| Check
+    Router -->|Two failed attempts| Failed["Log the failure and send an alert"]
+    Paid -->|Two failed attempts| Failed
+    Failed --> Next
+    Check -->|First issue| Fix["Send the article, drafts and issues"]
+    Fix --> Choice
+    Check -->|Pass or second check| Wait["Wait for a decision in Telegram"]
+    Wait --> Seen{"Already handled during the wait?"}
+    Seen -->|Yes| Next
+    Seen -->|No| Decision{"Decision"}
+    Decision -->|Approve| Discord["Post on Discord"]
+    Discord --> Queue["Save X and LinkedIn in Sheets"]
+    Decision -->|Reject| Rejected["Record the rejection"]
+    Decision -->|No reply in 24 hours| Log["Record the outcome"]
     Queue --> Log
     Rejected --> Log
     Log --> Next
-    Failure["Automatic execution failure"] --> Error["Error Trigger requests the chat ID"]
-    Error --> Config
-    Config -->|Alert request only| Alert["Return chat ID to handler → Telegram"]
+    Error["Other automatic errors"] --> Alert["Sprout: Error Alerts"]
 ```
 
-An n8n node receives **items**, each containing a JSON object. Most arrows carry items. The small model and parser connectors on the canvas provide services to a chain. In **Code** nodes, `$input.first().json` reads the current input. A reference such as `$('Clean article').last(0, -1)` retrieves the most recent run on output zero. This matters because third-party responses can replace the input and a review can resume hours later.
+## Reading an article
 
-## 1. Intake, extraction and deduplication
+n8n calls each step a node. In **Sprout: Blog to Social**, two starting points lead to **Config**. The first checks the [Grass blog feed](https://www.grass.io/feed.xml) every hour. The second lets you paste a link when you want to try a particular article. Use it for older posts too.
 
-**Config** is a single Edit Fields node. It keeps the incoming article link and adds `LLM_PROVIDER`, `TELEGRAM_CHAT_ID` and `SHEET_ID`. **Start article** checks those values before fetching a page. Sheets and Telegram read the settings from Config even after a wait. **Draft input** sends only the article and, on a rewrite, the previous drafts and issues to the model.
+**Config** keeps the incoming link and supplies four settings. They tell Sprout which writing service to use, which free model to request from OpenRouter, which Telegram chat to contact and which spreadsheet to use. Keys and the private Discord link stay in saved credentials.
 
-The [Grass Learn index](https://www.grass.io/learn/) advertises [RSS 2.0](https://www.grass.io/feed.xml). The RSS Feed Trigger checks hourly at minute zero, using feed timestamps. The manual path supplies the same `link` field. Use it to backfill a missed article. **One article** is n8n's Loop Over Items node with batch size one. Its loop output starts the next article only when the prior item finishes or is skipped. A long wait can delay later items in that poll.
+**One article** processes one post at a time. This keeps each approval tied to one article. A long wait can delay the next post in the same group.
 
-The fetch gets 30 seconds per attempt, with up to three retries, two seconds apart. **Extract HTML** prefers Grass's `.article-body`, with `article` and `main` fallbacks. It skips scripts, navigation, footers and auxiliary elements. The headline, canonical link and publication date use separate selectors. Missing dates are null. Unreadable pages fail closed. Body text is capped at 12,000 Unicode code points to bound the input cost. Token counts vary by model and language. Only trusted editors should supply public URLs. Pages requiring browser-side JavaScript may need an additional extractor.
+**Fetch article** allows 30 seconds per attempt and up to three more tries. Sprout looks for the article body first, then the main part of the page. It removes menus, scripts and footers. It keeps up to 12,000 characters to limit the amount of text it sends to the writing service. If the date is missing, it leaves that field empty. If it cannot read the article, it stops.
 
-**Find prior run** uses the canonical HTTPS URL, falling back to the submitted URL without its fragment. **Always Output Data** lets a zero-match lookup pass one empty item to the decision node. Approved, rejected and expired URLs all count as processed. Sheets provides a visible record across independent executions. **Recheck after wait** catches a review completed elsewhere during the wait. Skipped duplicates do not create another decision row. Simultaneous writers could still race. For higher volume, reserve the URL with a database uniqueness constraint before drafting and track each delivery separately.
+## Avoiding repeat posts
 
-## 2. Drafting and the single repair
+Sprout uses the main link the page gives for the article. If the page omits it, Sprout uses the link it received. **Find prior run** looks for that link in **Run Log**. An approval, rejection or expired request counts as a completed review. A writing failure leaves the article open for another try.
 
-**Use OpenAI?** selects one Basic LLM Chain from the `openai` or `anthropic` choice in Config. Each chain has its own chat model and Structured Output Parser. Both receive the same [system](../prompts/brand-voice.md) and [task](../prompts/repurpose-prompt.md) prompts.
+After the reviewer replies, **Recheck after wait** checks the log again. This catches another review that finished during the wait. Both checks look at every match because a failure can appear before a later approval. If two reviews finish at exactly the same time, both could still post. For a busy team, I would reserve each link in a database before sending a review.
 
-The parser requires exactly four fields with the expected types. The [quality checker](../scripts/quality-check.ts) handles editorial constraints separately so a structurally valid but oversized draft can be repaired. It counts Unicode code points and whitespace-separated words including the final URL. X's native weighted character rules can differ, so verify in the publishing tool. Voice and summary checks are heuristics. The reviewer owns factual accuracy, context and the strength of the hook.
+## Choosing a writing service
 
-| First attempt | Next action | Stored first pass | Repairs |
-| --- | --- | --- | --- |
-| Pass | Request approval | true | 0 |
-| Fail | Send original article, previous drafts and issues once, then request approval even if flagged | false | 1 |
-| Model, transport or parser error | Fail execution and alert on an automatic run | No completed decision | No editorial loop |
+The default setting is `free_fallback`. Sprout asks Gemini first. If the call fails or the reply cannot be read, Sprout waits two seconds and asks Gemini once more. Two failed attempts send the same request to Groq. OpenRouter gets the same chance if Groq fails. As soon as one service returns a usable set of drafts, Sprout stops trying other services.
 
-The repair input includes `previous_drafts`. That field sets `llm_retries` to one. The repair branch requires zero, so the second check cannot feed the model again. Provider-level transport retries are separate. The build embeds the same JavaScript function tested in Vitest.
+The free allowance depends on the account. Google now sends requests for Gemini 2.5 Flash to Gemini 3.5 Flash Lite. Groq lists Llama 3.3 70B for Enterprise. For a free Groq account, choose an available model such as GPT OSS 120B. See the [setup guide](SETUP.md) for limits and account settings.
 
-## 3. Review and distribution
+If you choose `openai` or `anthropic`, Sprout tries only that account. Both get the same second chance. The default never switches to either paid account.
 
-**Review packet** numbers the X thread for display and includes the source, angle, channel copy and any warnings. Most reviews fit in one message. Longer ones arrive as numbered parts tagged with the execution and article index, followed by a single decision request. An editor must read all parts. A flagged draft can still be approved. Reject unsafe, unsupported or unusable copy.
+### Why the services have separate steps
 
-**Approve or reject** uses Telegram's **Send and Wait for Response** with both buttons. n8n suspends the execution. Only `data.approved === true` publishes. Boolean false means rejected. Missing or unrecognized approval values take the expired path. The built-in two-button response normally supplies no free text. A supplied `data.reason` is retained, otherwise the reason cell is blank.
+The n8n **Basic LLM Chain** step sends instructions to a writing service. Its built in backup setting accepts only one other model. It also leaves the name of the service that answered out of the result. Sprout needs two backups and a reliable record of who wrote the drafts.
 
-When the second lookup finds no match, Sheets returns an empty item. **Restore review** puts the decision and approved copy back on that item so the next two branches can read the decision directly.
+Each writing step uses **Retry On Fail** with two total attempts and **Continue (using error output)**. The second exit leads to the next service or to the failure log. Libraries inside a service may also repeat network requests. The limit of two applies to attempts made by the workflow. A provider may count more requests.
 
-**Post to Discord** uses the Discord node and a saved **Discord Webhook** credential. Its webhook operation lacks an allowed mentions setting. Before review, **Quality check** replaces the @ in Discord user, role and mass mentions with a full width ＠ so the reviewed copy cannot trigger those mentions. The node waits for Discord to confirm delivery before writing two `ready` rows to **Publish Queue**. The X content cell is a JSON array so post boundaries survive export. LinkedIn is plain text. Raw Sheet writes keep model content from becoming a spreadsheet formula. A human or an authorized scheduler owns final publication. Direct X publishing requires paid API access.
+All five steps read the same [voice guide](../prompts/brand-voice.md) and [writing instructions](../prompts/repurpose-prompt.md). Each reads the latest **Draft input** directly. The next service sees the original article and any requested changes. It never receives the previous service’s error message or the chat and spreadsheet settings.
 
-**One run row** runs once for all input items, so two queued channels produce one log entry. Rejected items go through **Rejected** first. Expiry goes straight to the log. Timestamps are UTC.
+The **Structured Output Parser** checks the shape of the reply. It requires the same four fields from every service.
 
-## Partial failure recovery
+| Field | What goes in it |
+| --- | --- |
+| `x_thread` | A list of posts for X |
+| `discord_announcement` | One announcement for Discord |
+| `linkedin_post` | One post for LinkedIn |
+| `summary_for_reviewer` | Two sentences about the article and the writing angle |
 
-An Error Trigger starts a separate execution without access to the failed run’s Config node. **Get alert destination** calls the published main workflow using the workflow ID supplied by n8n. **Alert settings request** runs through Config and returns only the chat ID. This path stops before article processing. The handler reads the original error from **Workflow failed**. If the main workflow is unpublished, calls are restricted or Telegram itself is down, check **Executions** directly.
+Sprout adds `llm_provider` after the reply passes this check. It reads the name of the step that delivered the drafts. If a rewrite comes from a different service, Telegram and **Run Log** show the service that wrote the final version.
 
-The separate [handler](../workflows/error-handler.json) formats workflow name, failed node, error and execution link when available. Trigger failures may lack a link. The main workflow saves failed executions. Treat history as sensitive because it contains source text and drafts. Keep Telegram access restricted and use an appropriate retention policy.
+## Checking the writing
 
-Discord and Sheets cannot commit atomically. If an approved run fails, open **Executions**, check the last successful node and compare the article URL in Discord, Publish Queue and Run Log. A timeout can occur after the remote service accepted the request. Reconcile the missing writes only, using the approved payload retained in **Read decision**. Restore the single log row from the execution timestamps and review fields. Avoid replaying a successful Discord post. If approval is missing, obtain a fresh review before delivery.
+The [writing checks](../scripts/quality-check.ts) count posts, characters and words. They look for missing links, unfinished text, hype, emoji and dashes. Links keep their original punctuation. Sprout also makes Discord mentions harmless before showing the reviewer the draft. A person still needs to check facts and decide whether the writing sounds right.
+
+| What happened | What Sprout does |
+| --- | --- |
+| The first draft passes | Send it for review |
+| The first draft has issues | Ask for one rewrite using the article, the earlier drafts and the list of issues |
+| The rewrite still has issues | Show them in Telegram so the reviewer can decide |
+| No service can finish the draft or rewrite | Record `llm_failed` and send an alert without any drafts |
+
+A rewrite starts with the first service in the selected order. The field `llm_retries` counts only editorial rewrites. It is zero or one. Switching services does not use the rewrite.
+
+## Reviewing and publishing
+
+The Telegram request starts with **Sprout: drafts ready for review**. It includes the article, the service that wrote the drafts, the checks, the angle and all three pieces of copy. Long reviews arrive in numbered parts followed by one decision request.
+
+Only a clear approval lets Sprout publish. A rejection goes to **Rejected**. The two buttons do not collect a reason, so that cell is normally empty. Sprout keeps a reason if supplied. After 24 hours without a reply, it records `expired`. A missing or unreadable reply also leaves the drafts unpublished.
+
+**Post to Discord** uses the saved **Discord Webhook** account. Sprout waits for confirmation before saving two `ready` rows in **Publish Queue**. The X row keeps the posts in a list so each one stays separate. The LinkedIn row holds plain text. Sheets stores the copy as text so it cannot turn into a formula. X charges for direct publishing access, so the reviewer or a scheduling tool finishes the work.
+
+**Run Log** gets one row for the article. The two saved drafts share that row. It includes the decision, the final writing service and the time from the start of processing through delivery. All times use UTC.
+
+## When a step fails
+
+If writing fails after the last attempt, Sprout records `llm_failed` in `decision` and `none` in `llm_provider`. It sends **Sprout: run failed** to Telegram with the article link and the services it tried. It skips the approval request and all publishing steps. After you check access and limits, you can try the same article again.
+
+Other failures during automatic runs start **Sprout: Error Alerts**. This workflow asks the published main workflow for the chat ID. **Alert settings request** reads Config and returns only that number. It never starts an article. The alert shows the workflow, the step, the error and a link to the run when available. If Telegram is down or the main workflow is unpublished, check **Executions** directly. Keep access to that history private.
+
+Discord can accept a post before Sheets saves the rows. If a run stops, check the channel, both saved posts and the log before trying again. Use the approved copy under **Read decision** to restore only what is missing. Never repeat a successful Discord post. Without a recorded approval, get a fresh review first.
 
 ## Measuring the brief
 
-1. Define a cycle consistently, including moderation, review, publishing and rework. Record hands-on minutes by task over comparable manual cycles.
-2. Run the automated flow on comparable articles. Time human work separately, including verification, rejection follow-up, queued publishing and community duties.
-3. Compare median active minutes per cycle and report the sample size and range. Track timeouts and failures alongside completed decisions. Use the fraction of completed decisions with `quality_passed_first_try` to identify prompt regressions.
-4. `duration_seconds` measures wall time from processing an individual URL through the decision and delivery, before the log append. It includes approval delay and excludes time waiting for the feed poll. It cannot establish labor savings alone.
+1. Decide which tasks count as a cycle. Include community work, review, writing, changes and publishing.
+2. Time those tasks by hand for several articles. Repeat with Sprout on similar articles. Record the minutes people actually work.
+3. Compare the middle result in each group and report the number of articles and range of times. Include failures and expired requests. For completed reviews, `quality_passed_first_try` tells you whether the first draft passed.
+4. The field `duration_seconds` includes waiting for the reviewer. It leaves out the time before the hourly check. It cannot show labor savings by itself.
 
-## Compatibility and verification
+## What I tested
 
-The reference install used n8n **2.50.23**, base nodes **2.50.20** and LangChain nodes **2.50.21**. Both files imported via `n8n import:workflow --separate --input=workflows/` in an isolated local instance. The HTML node extracted the [sample](../samples/input-article.md) from live Grass HTML. Local tests simulate response data. Credentialed Cloud delivery remains a live acceptance step.
+I used n8n 2.50.23 on a local computer. The writing step was version 1.9 and the reply checker was version 1.3. The OpenRouter step uses OpenAI Chat Model version 1 because it lets you set the service address on the step itself. Keep the same address in its separate credential.
 
-The separate n8n Workflow SDK check returns one warning for Discord. Its generated schema checks `sendLegacy` against channel operations. In the installed Discord node, choosing **Webhook** hides the channel selector and exposes **Send a Message** as `sendLegacy`. The native node accepted the exported parameters. A test with a simulated network request verified the credential type, approved text and delivery confirmation option.
+A local rehearsal used saved article text and simulated service replies. It covered Gemini, Groq and OpenRouter, a rewrite that changed services, a failure alert and an article already reviewed. It also checked approval, rejection and expiry. A separate test confirmed that the alert workflow could read the chat ID from the published test workflow.
 
-A local n8n rehearsal used a temporary copy with simulated external services and four input items. It exercised the real loop, HTML extraction, checks and decision branches. One approval reached the simulated Discord step and produced two queue rows. One rejection produced a rejection row. One timeout produced only a log entry. A duplicate skipped drafting. The three completed decisions each produced one log row.
+The n8n software kit gives one warning about the Discord step. It checks the action against a list of channel settings. The installed Discord step accepts **Send a Message** with **Webhook** selected. I checked the message and the request for delivery confirmation with a simulated connection.
 
-In a separate test, the handler received a simulated failure and called a published local test workflow. It retrieved the configured chat ID and prepared a Telegram alert without running the article steps.
-
-| Node group | Exported type versions |
-| --- | --- |
-| RSS Feed Trigger, Manual Trigger, Error Trigger, Sticky Note | 1 |
-| Edit Fields, Loop Over Items, HTTP Request, HTML | 3.5, 3, 4.5, 1.3 |
-| Code, IF, Google Sheets, Telegram | 2, 2.4, 4.7, 1.2 |
-| Discord, Execute Sub-workflow, Execute Sub-workflow Trigger | 2, 1.4, 1.3 |
-| Basic LLM Chain, OpenAI Chat Model, Anthropic Chat Model, Structured Output Parser | 1.9, 1.3, 1.6, 1.3 |
-
-The model defaults are `gpt-4.1-mini` and `claude-sonnet-4-6`. Check availability in your provider account. Cloud versions and UI labels may differ. The JSON generator in [build-workflows.ts](../scripts/build-workflows.ts) keeps IDs stable across prompt edits. Rebuild, validate and reimport when changing source files.
+A live run on n8n Cloud still needs your accounts. The [setup guide](SETUP.md) walks through that test.

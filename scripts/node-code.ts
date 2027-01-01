@@ -13,7 +13,7 @@ if (!/^-?\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_C
 if (!SHEET_ID || !/^[\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');
 const url = String(link ?? '').trim().split('#')[0];
 if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s\\]*)?$/i.test(url)) {
-  throw new Error('Use the final HTTPS article URL with a public hostname');
+  throw new Error('Paste the public article link starting with https://');
 }
 return [{ json: { url, started_at: new Date().toISOString() } }];`;
 
@@ -23,7 +23,7 @@ const page = $input.first().json;
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 const title = clean(page.headline || page.ogTitle || page.pageTitle);
 const body = clean(page.grassBody || page.articleBody || page.mainBody);
-if (!title || body.length < 80) throw new Error('No readable article. Check the URL and HTML selectors.');
+if (!title || body.length < 80) throw new Error('Sprout could not read this article. Check the link and the page layout.');
 const origin = input.url.match(/^https:\/\/[^/]+/i)[0];
 let canonical = clean(page.canonical).split('#')[0];
 if (/^\/(?!\/)/.test(canonical)) canonical = origin + canonical;
@@ -69,21 +69,23 @@ return [{ json: { drafts, ...review, llm_retries, llm_provider,
 export const packet = String.raw`
 const { article } = $('Clean article').last(0, -1).json;
 const { drafts, issues, passed, llm_retries, llm_provider } = $input.first().json;
+const header = 'Sprout: drafts ready for review';
 const ref = 'Review ' + $execution.id + ' / ' + ($runIndex + 1);
-const status = (passed ? 'PASS' : 'CHECK BEFORE APPROVING') + ' · repairs ' + llm_retries +
-  '\nProvider: ' + llm_provider;
+const status = (passed ? 'Checks passed' : 'Please check these issues before you approve') +
+  (llm_retries ? '\nSprout asked for one rewrite.' : '') + '\nProvider: ' + llm_provider;
 const raw = [
-  ref + '\n' + article.title + '\n' + article.url,
-  'Quality: ' + status + (issues.length ? '\n- ' + issues.join('\n- ') : ''),
+  article.title + '\n' + article.url,
+  status + (issues.length ? '\n• ' + issues.join('\n• ') : ''),
   drafts.summary_for_reviewer,
   'X\n' + drafts.x_thread.map((s,i) => (i+1) + '. ' + s).join('\n\n'),
   'Discord\n' + drafts.discord_announcement,
   'LinkedIn\n' + drafts.linkedin_post,
-  'Approve to post Discord and queue X and LinkedIn. Expires in 24 hours.'
+  'Approve to post on Discord and save X and LinkedIn drafts in Sheets. You have 24 hours.'
 ].join('\n\n');
 // Telegram sendAndWait uses legacy Markdown. Split before escaping to preserve Unicode.
 const escape = text => text.replace(/[_*\x60\[]/g, '\\$&');
-if (escape(raw).length <= 3900) return [{ json: { message: escape(raw), pages: [] } }];
+const message = escape([header, ref, raw].join('\n'));
+if (message.length <= 3900) return [{ json: { message, pages: [] } }];
 const pages = [];
 let page = '';
 for (const char of raw) {
@@ -96,9 +98,9 @@ for (const char of raw) {
 }
 pages.push(page);
 return [{ json: {
-  pages: pages.map((p,i) => ref + ' · ' + (i+1) + '/' + pages.length + '\n' + p),
-  message: escape([ref, article.title, article.url, status,
-    'Review all ' + pages.length + ' parts above before deciding.'].join('\n'))
+  pages: pages.map((p,i) => header + '\n' + ref + ' · ' + (i+1) + '/' + pages.length + '\n' + p),
+  message: escape([header, ref, article.title, article.url, status,
+    'Read all ' + pages.length + ' parts above before you decide.'].join('\n'))
 } }];`;
 
 export const decision = String.raw`
@@ -143,10 +145,11 @@ const { article_url, llm_retries } = $input.first().json;
 const route = $('Config').first().json.LLM_PROVIDER;
 const providers = route === 'free_fallback' ? 'Gemini, Groq and OpenRouter' : route;
 const text = [
-  'Grass drafting failed during ' + (llm_retries ? 'the rewrite' : 'the first draft') + '.',
-  'Tried: ' + providers,
+  'Sprout: run failed',
+  'Sprout could not finish ' + (llm_retries ? 'the rewrite' : 'the first draft') + '.',
+  'Services tried: ' + providers,
   String(article_url).slice(0, 500),
-  'No drafts sent. Check provider access and limits in n8n, then retry this URL manually.'
+  'No drafts were sent. Check your keys and usage limits, then try the same link again.'
 ].join('\n').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 return [{ json: { text } }];`;
 
@@ -155,9 +158,10 @@ const { workflow, execution, trigger } = $('Workflow failed').first().json;
 const { TELEGRAM_CHAT_ID } = $input.first().json;
 const error = execution?.error ?? trigger?.error;
 const text = [
-  'Failed: ' + (workflow?.name ?? 'Unknown workflow'),
-  'Node: ' + (execution?.lastNodeExecuted ?? error?.node?.name ?? 'Trigger'),
-  'Error: ' + (error?.message ?? error?.cause?.message ?? 'See execution history'),
+  'Sprout: run failed',
+  workflow?.name ?? 'Unknown workflow',
+  'Step: ' + (execution?.lastNodeExecuted ?? error?.node?.name ?? 'Start'),
+  'Error: ' + (error?.message ?? error?.cause?.message ?? 'Open Executions in n8n for details'),
   execution?.url ?? 'Open Executions in n8n'
 ].map(s => String(s).slice(0, 600)).join('\n')
   .replace(/https?:\/\/[^\s]*\/(?:api\/)?webhooks?\/\S+/gi, '[webhook removed]')

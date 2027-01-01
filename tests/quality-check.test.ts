@@ -14,7 +14,7 @@ describe('editorial review', () => {
     expect(check({ x_thread: [...Array(count - 1).fill('A post'), url] }).passed).toBe(count >= 5 && count <= 7);
   });
   it.each([279, 280, 281])('counts Unicode code points at %i characters', count => {
-    expect(check({ x_thread: ['🌱' + 'a'.repeat(count - 1), ...sample.x_thread.slice(1)] }).passed).toBe(count <= 280);
+    expect(check({ x_thread: ['𐐀' + 'a'.repeat(count - 1), ...sample.x_thread.slice(1)] }).passed).toBe(count <= 280);
   });
   it.each([119, 120, 180, 181])('counts %i words across line breaks', count => {
     expect(check({ linkedin_post: 'word \n'.repeat(count - 1) + url }).passed).toBe(count >= 120 && count <= 180);
@@ -23,17 +23,17 @@ describe('editorial review', () => {
     const copy = structuredClone(sample);
     if (key === 'x_thread') copy.x_thread.reverse();
     else copy[key] = copy[key].replace(url, url + 'wrong');
-    expect(check(copy).issues.join(' ')).toContain('URL');
+    expect(check(copy).issues.join(' ')).toContain('article link');
   });
-  it.each(['ReVoLuTiOnArY', 'Game‑changer', 'game changer', 'TO  THE MOON', '[link]', '{{url}}', '🚀🚀', '#Grass #AI'])('flags %s', text => {
+  it.each(['ReVoLuTiOnArY', 'Game‑changer', 'game changer', 'TO  THE MOON', '[link]', '{{url}}', '🚀', 'on-brand', 'a—b', '#Grass #AI'])('flags %s', text => {
     expect(check({ x_thread: [text, ...sample.x_thread.slice(1)] }).passed).toBe(false);
   });
   it('enforces Discord length and bullet count', () => {
-    const tail = '\n- One\n- Two\n' + url;
+    const tail = '\n• One\n• Two\n' + url;
     const ok = tail.padStart(1500, 'a');
     expect(check({ discord_announcement: ok }).passed).toBe(true);
     expect(check({ discord_announcement: 'a' + ok }).passed).toBe(false);
-    expect(check({ discord_announcement: ok.replace('- Two', '') }).passed).toBe(false);
+    expect(check({ discord_announcement: ok.replace('• Two', '') }).passed).toBe(false);
   });
   it('returns multiple actionable issues together', () => {
     const result = check({ x_thread: [], summary_for_reviewer: 'TBD' });

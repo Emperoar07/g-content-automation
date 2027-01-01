@@ -86,8 +86,8 @@ function graph(name: string, workflowId: string) {
 
 function main() {
   const { workflow, add, js, test, sheet, send, path, connect, note } =
-    graph('Grass | Blog to reviewed social drafts', 'GrassSocial00001');
-  note('01 · Intake', -560, 1080, 'Config holds the provider route, free OpenRouter model, Telegram chat ID and spreadsheet ID. Keep keys in Credentials. The error workflow requests only the chat ID.', 4);
+    graph('Sprout: Blog to Social', 'GrassSocial00001');
+  note('01 · Intake', -560, 1080, 'Open Config to choose who writes the drafts and which free OpenRouter model to use. Add your chat ID and spreadsheet ID. Save keys in Credentials.', 4);
   add('Grass Learn hourly', 'rssFeedReadTrigger', -260, 0, {
     pollTimes: { item: [{ mode: 'everyHour', minute: 0 }] }, feedUrl: 'https://www.grass.io/feed.xml',
   });
@@ -133,7 +133,7 @@ function main() {
   test('Already logged?', 1760, 0, '!!$json.article_url');
   path('Start article', 'Fetch article', 'Extract HTML', 'Clean article', 'Find prior run', 'Check prior decisions', 'Already logged?', loop);
 
-  note('03 · Draft and check', 1860, 2300, 'Try Gemini, Groq and OpenRouter in order. Each gets a second attempt after 2 seconds. Paid routes run only when selected in Config. Each provider uses the same four fields. A quality issue gets one separate rewrite.', 6);
+  note('03 · Draft and check', 1860, 2300, 'Sprout tries Gemini, Groq and OpenRouter in order. Each gets a second try after two seconds. Choose OpenAI or Anthropic in Config if you want to use a paid account. Sprout asks for one rewrite if the copy needs work.', 6);
   js('Draft input', 1980, 0, code.prepare);
   connect('Already logged?', 'Draft input', 1);
   test('Free fallback?', 2200, 0, "$('Config').first().json.LLM_PROVIDER === 'free_fallback'");
@@ -181,7 +181,7 @@ function main() {
   test('Needs first repair?', 4020, 0, '!$json.passed && $json.llm_retries === 0');
   path('Quality check', 'Needs first repair?', 'Draft input');
 
-  note('04 · Private review', 4220, 1350, 'Short drafts fit in one approval. Longer drafts arrive in numbered parts with one decision. Missing response after 24 hours means expired. Never forward approval links.', 3);
+  note('04 · Private review', 4220, 1350, 'Read all the drafts before you decide. Longer reviews arrive in numbered parts. You have 24 hours to respond. Keep the approval links private.', 3);
   js('Review packet', 4240, 0, code.packet);
   connect('Needs first repair?', 'Review packet', 1);
   test('Multiple parts?', 4460, 0, '$json.pages.length > 0');
@@ -200,7 +200,7 @@ function main() {
   js('Read decision', 5560, 0, code.decision);
   path('One decision request', 'Approve or reject', 'Read decision');
 
-  note('05 · Deliver and record', 5680, 1580, 'Recheck Run Log after the wait. Only explicit approval sends to Discord and queues two rows. Rejects go to Rejected. Log one completed decision before continuing the feed.', 4);
+  note('05 · Deliver and record', 5680, 1580, 'Sprout checks for an earlier decision before it sends anything. Approval posts to Discord and saves two drafts in Sheets. Each decision gets one row in Run Log.', 4);
   sheet('Recheck after wait', 'Run Log', 5780, 0, '={{ $json.article_url }}');
   test('Handled during wait?', 6000, 0, '!!$json.article_url');
   js('Check other decisions', 5880, 240, code.completed);
@@ -231,13 +231,13 @@ return [{ json: { date: new Date().toISOString(), article_url, reason } }];`);
   send('Alert drafting failure', 7980, -220, 'HTML');
   path('One run row', 'Append Run Log', 'No drafts?', 'Failure notice', 'Alert drafting failure', loop);
   connect('No drafts?', loop, 1);
-  note('06 · No drafts', 7480, 760, 'After the last failure, log llm_failed and send an alert without drafts. A manual retry can use the same URL.', 3);
+  note('06 · No drafts', 7480, 760, 'If no service can finish the drafts, Sprout records the problem and sends an alert. You can try the same link again.', 3);
   return workflow;
 }
 
 function errors() {
-  const { workflow, add, js, send, path, note } = graph('Grass | Error alerts', handlerId);
-  note('Automatic failures', -80, 960, 'Assign this handler only to the Grass workflow. It asks that workflow for the chat ID from Config, then sends the error and execution link to Telegram.', 3, -260);
+  const { workflow, add, js, send, path, note } = graph('Sprout: Error Alerts', handlerId);
+  note('Automatic failures', -80, 960, 'Use this only with Sprout: Blog to Social. It reads the chat ID from Config, then sends the error and a link to the run to Telegram.', 3, -260);
   add('Workflow failed', 'errorTrigger', 0, 0);
   add('Get alert destination', 'executeWorkflow', 240, 0, {
     source: 'database', workflowId: locator('={{ $json.workflow.id }}'),

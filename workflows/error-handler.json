@@ -1,6 +1,6 @@
 {
   "id": "GrassErrors00001",
-  "name": "Grass | Error alerts",
+  "name": "Sprout: Error Alerts",
   "active": false,
   "nodes": [
     {
@@ -16,7 +16,7 @@
         "width": 960,
         "height": 180,
         "color": 3,
-        "content": "## Automatic failures\nAssign this handler only to the Grass workflow. It asks that workflow for the chat ID from Config, then sends the error and execution link to Telegram."
+        "content": "## Automatic failures\nUse this only with Sprout: Blog to Social. It reads the chat ID from Config, then sends the error and a link to the run to Telegram."
       }
     },
     {
@@ -63,7 +63,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const { workflow, execution, trigger } = $('Workflow failed').first().json;\nconst { TELEGRAM_CHAT_ID } = $input.first().json;\nconst error = execution?.error ?? trigger?.error;\nconst text = [\n  'Failed: ' + (workflow?.name ?? 'Unknown workflow'),\n  'Node: ' + (execution?.lastNodeExecuted ?? error?.node?.name ?? 'Trigger'),\n  'Error: ' + (error?.message ?? error?.cause?.message ?? 'See execution history'),\n  execution?.url ?? 'Open Executions in n8n'\n].map(s => String(s).slice(0, 600)).join('\\n')\n  .replace(/https?:\\/\\/[^\\s]*\\/(?:api\\/)?webhooks?\\/\\S+/gi, '[webhook removed]')\n  .replace(/(?:bot)?\\d{6,}:[\\w-]{20,}|(?:sk-|Bearer\\s+)[\\w.-]+/gi, '[redacted]')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn [{ json: { TELEGRAM_CHAT_ID, text } }];"
+        "jsCode": "const { workflow, execution, trigger } = $('Workflow failed').first().json;\nconst { TELEGRAM_CHAT_ID } = $input.first().json;\nconst error = execution?.error ?? trigger?.error;\nconst text = [\n  'Sprout: run failed',\n  workflow?.name ?? 'Unknown workflow',\n  'Step: ' + (execution?.lastNodeExecuted ?? error?.node?.name ?? 'Start'),\n  'Error: ' + (error?.message ?? error?.cause?.message ?? 'Open Executions in n8n for details'),\n  execution?.url ?? 'Open Executions in n8n'\n].map(s => String(s).slice(0, 600)).join('\\n')\n  .replace(/https?:\\/\\/[^\\s]*\\/(?:api\\/)?webhooks?\\/\\S+/gi, '[webhook removed]')\n  .replace(/(?:bot)?\\d{6,}:[\\w-]{20,}|(?:sk-|Bearer\\s+)[\\w.-]+/gi, '[redacted]')\n  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nreturn [{ json: { TELEGRAM_CHAT_ID, text } }];"
       }
     },
     {

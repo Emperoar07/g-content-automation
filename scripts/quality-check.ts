@@ -14,22 +14,22 @@ export function qualityCheck(drafts: Drafts, url: string) {
   const hasLink = (s: string) => !!url && s.split(/\s+/u).some(word =>
     word === url || ['.', ',', '!', ')'].some(suffix => word === url + suffix));
 
-  if (thread.length < 5 || thread.length > 7) issues.push('X needs 5–7 posts');
+  if (thread.length < 5 || thread.length > 7) issues.push('X needs 5 to 7 posts');
   thread.forEach((post, i) => {
     if (!post.trim()) issues.push('X ' + (i + 1) + ' is empty');
     if (length(post) > 280) issues.push('X ' + (i + 1) + ' exceeds 280 characters');
   });
-  if (!hasLink(thread.at(-1) ?? '')) issues.push('Last X post needs the exact URL');
-  if (!hasLink(discord)) issues.push('Discord needs the exact URL');
+  if (!hasLink(thread.at(-1) ?? '')) issues.push('Add the article link to the last X post');
+  if (!hasLink(discord)) issues.push('Add the article link to Discord');
   if (length(discord) > 1500) issues.push('Discord exceeds 1,500 characters');
   const lines = discord.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
   if (!lines[0] || /^[-*•]\s/.test(lines[0]) || lines.length < 4 || lines.length > 5 ||
       lines.at(-1) !== url || !lines.slice(1, -1).every(line => /^[-*•]\s+\S/.test(line))) {
-    issues.push('Discord needs a title, 2–3 bullets and a final link line');
+    issues.push('Discord needs a title, 2 or 3 bullet points and the link on its own line');
   }
-  if (!hasLink(linkedin) || !linkedin.trimEnd().endsWith(url)) issues.push('LinkedIn must end with the exact URL');
+  if (!hasLink(linkedin) || !linkedin.trimEnd().endsWith(url)) issues.push('End the LinkedIn post with the article link');
   const words = linkedin.match(/\S+/gu)?.length ?? 0;
-  if (words < 120 || words > 180) issues.push('LinkedIn needs 120–180 words, got ' + words);
+  if (words < 120 || words > 180) issues.push('LinkedIn needs 120 to 180 words. This post has ' + words);
   const summary = drafts.summary_for_reviewer;
   if ((summary.match(/[.!?]+(?=\s|$)/g)?.length ?? 0) !== 2 || !/[.!?]$/.test(summary.trim())) {
     issues.push('Reviewer summary needs two sentences');
@@ -38,13 +38,15 @@ export function qualityCheck(drafts: Drafts, url: string) {
     const copy = content.replace(/https?:\/\/\S+/gi, '').normalize('NFKC')
       .toLowerCase().replace(/[‐‑‒–—]/g, '-').replace(/\s+/g, ' ');
     for (const phrase of banned) {
-      if (new RegExp('\\b' + phrase + '\\b').test(copy)) issues.push(name + ' contains "' + phrase + '"');
+      if (new RegExp('\\b' + phrase + '\\b').test(copy)) issues.push(name + ' contains "' + phrase.replace('-', ' ') + '"');
     }
     if (/\[[^\]]*(?:link|url|insert|placeholder|title|here|cta)[^\]]*\]|\{\{.*?\}\}|<(?:link|url)>|\b(?:tbd|todo|lorem ipsum)\b/i.test(content)) {
       issues.push(name + ' contains a placeholder');
     }
     if ((copy.match(/#[\p{L}\p{N}_]+/gu)?.length ?? 0) > 1) issues.push(name + ' has more than one hashtag');
-    if ((copy.match(/\p{Extended_Pictographic}/gu)?.length ?? 0) > 1) issues.push(name + ' has multiple emoji');
+    const prose = content.replace(/https?:\/\/\S+/gi, '');
+    if (/\p{Dash_Punctuation}/u.test(prose)) issues.push('Remove dashes and hyphens from ' + name);
+    if (/[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(prose)) issues.push('Remove emoji from ' + name);
   }
   return { passed: issues.length === 0, issues };
 }

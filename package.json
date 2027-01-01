@@ -1,5 +1,6 @@
 {
-  "name": "g-content-automation",
+  "name": "sproutcontentengine",
+  "description": "Turn one blog post into approved posts for every channel, in your brand's voice.",
   "version": "1.0.0",
   "license": "MIT",
   "private": true,
