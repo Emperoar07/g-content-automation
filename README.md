@@ -21,7 +21,7 @@ A draft saying the speed test covered all 100 pages would sound convincing and s
 ## How it works
 
 1. Sprout checks the [Grass blog](https://www.grass.io/feed.xml) every hour. You can also paste a link. Sprout skips articles already saved or reviewed.
-2. Gemini writes the drafts. If it cannot finish, Sprout tries Groq and then OpenRouter. Each gets two tries with the same [voice guide](prompts/brand-voice.md) and [writing instructions](prompts/repurpose-prompt.md).
+2. Sprout writes a post for each channel using your [voice guide](prompts/brand-voice.md) and [writing instructions](prompts/repurpose-prompt.md).
 3. Sprout checks length, links and wording. It asks for one rewrite if needed. It looks for the original blog cover and saves a copy in your private Google Drive folder. It saves the drafts in Google Sheets and sends you a short summary and a private **Review drafts** link in Telegram.
 4. Open the link and check the facts and any warnings. Every box starts empty. Check the cover above the drafts. Tick **Remove image** for one post or for all the posts you select. Choose Discord, LinkedIn, Telegram or X, then select **Approve**. Without an X connection, Sprout saves the thread in **Publish Queue** for you to share later.
 5. The results show what went out, what failed and what went into the queue. Come back through the same link or your private drafts page to finish the rest. A failed post stays available. **Reject** closes the remaining drafts. You can leave a reason.
@@ -63,7 +63,7 @@ The live recording and screenshots are still to come. I plan to show the steps i
 
 ## Tools I used
 
-n8n connects Google Drive, Google Sheets, Discord, LinkedIn, Telegram and X. Gemini, Groq and OpenRouter are the default writing services. You can choose OpenAI or Anthropic if you have a paid account. I used TypeScript to build the workflow files and Vitest to check them. The [design guide](docs/ARCHITECTURE.md) explains each step.
+n8n connects Google Drive, Google Sheets, Discord, LinkedIn, Telegram and X. I used TypeScript to build the workflow files and Vitest to check them. The [design guide](docs/ARCHITECTURE.md) explains each step.
 
 ## Run the checks on your computer
 
