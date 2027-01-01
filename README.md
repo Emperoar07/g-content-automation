@@ -6,6 +6,12 @@ I built this project to give that person a head start. The drafts arrive togethe
 
 [Try it in n8n](docs/SETUP.md) · [See the sample drafts](samples/output-drafts.json) · [Read the demo script](docs/DEMO-SCRIPT.md)
 
+## Demo
+
+**GIF** · After the live test, add a short clip here showing the Telegram review and the post appearing in Discord.
+
+**Video** · Add the link to the two minute recording here. Follow the [recording guide](docs/DEMO-SCRIPT.md) to show the full run.
+
 ## What a review looks like
 
 Take this [Grass post about the Contents API](samples/input-article.md). Grass tested how well four services could read 100 web pages. All four could read the same 50 pages, so Grass used those 50 to compare speed.
@@ -58,10 +64,11 @@ Grass and Wynd Labs estimate that content and community work takes about **10 ho
 
 ## Quick start
 
-1. Open an n8n Cloud workspace with Variables. The [setup guide](docs/SETUP.md) walks you through connecting your accounts and creating a private test channel.
+1. Start an n8n Cloud trial. The [setup guide](docs/SETUP.md) walks you through connecting your accounts and creating a private test channel.
 2. Import the [error alerts](workflows/error-handler.json) first, then the [main workflow](workflows/blog-to-social.json). Choose the imported error workflow in Settings.
-3. Choose **Manual test** to try the [sample article](samples/input-article.md). Compare the Telegram drafts with the source before you approve.
-4. Look for one Discord message, two rows in **Publish Queue** and one entry in **Run Log**. Publish the main workflow when you’re ready for hourly checks.
+3. Open **Config** and pick OpenAI or Anthropic. Fill in your Telegram chat ID and spreadsheet ID. Save the private Discord link in the **Discord Webhook** credential on **Post to Discord**.
+4. Choose **Manual test** to try the [sample article](samples/input-article.md). Compare the Telegram drafts with the source before you approve.
+5. Look for one Discord message, two rows in **Publish Queue** and one entry in **Run Log**. Publish the main workflow when you’re ready for hourly checks and automatic alerts.
 
 ## Screenshots
 
@@ -94,6 +101,10 @@ After editing the prompts, [quality checks](scripts/quality-check.ts), [workflow
 1. Turn approved copy into graphics using Grass templates.
 2. Group common Discord questions and draft answers for a moderator to review.
 3. Compare which posts get useful replies and use those findings to improve the writing instructions.
+
+## License
+
+The [MIT License](LICENSE) covers the code and workflows. The [sample article](samples/input-article.md) belongs to Grass.
 
 ## Author
 

@@ -2,8 +2,9 @@
 
 ```mermaid
 flowchart TD
-    Feed["RSS Feed Trigger"] --> Batch["One article at a time"]
-    URL["Manual Trigger + URL"] --> Batch
+    Feed["RSS Feed Trigger"] --> Config["Config"]
+    URL["Manual Trigger + URL"] --> Config
+    Config -->|Article| Batch["One article at a time"]
     Batch --> Fetch["HTTP Request → HTML → Clean article"]
     Fetch --> Seen{"URL in Run Log?"}
     Seen -->|Yes| Next["Advance to next item"]
@@ -26,12 +27,16 @@ flowchart TD
     Queue --> Log
     Rejected --> Log
     Log --> Next
-    Failure["Automatic execution failure"] --> Error["Error Trigger → Format incident → Telegram"]
+    Failure["Automatic execution failure"] --> Error["Error Trigger requests the chat ID"]
+    Error --> Config
+    Config -->|Alert request only| Alert["Return chat ID to handler → Telegram"]
 ```
 
 An n8n node receives **items**, each containing a JSON object. Most arrows carry items. The small model and parser connectors on the canvas provide services to a chain. In **Code** nodes, `$input.first().json` reads the current input. A reference such as `$('Clean article').last(0, -1)` retrieves the most recent run on output zero. This matters because third-party responses can replace the input and a review can resume hours later.
 
 ## 1. Intake, extraction and deduplication
+
+**Config** is a single Edit Fields node. It keeps the incoming article link and adds `LLM_PROVIDER`, `TELEGRAM_CHAT_ID` and `SHEET_ID`. **Start article** checks those values before fetching a page. Sheets and Telegram read the settings from Config even after a wait. **Draft input** sends only the article and, on a rewrite, the previous drafts and issues to the model.
 
 The [Grass Learn index](https://www.grass.io/learn/) advertises [RSS 2.0](https://www.grass.io/feed.xml). The RSS Feed Trigger checks hourly at minute zero, using feed timestamps. The manual path supplies the same `link` field. Use it to backfill a missed article. **One article** is n8n's Loop Over Items node with batch size one. Its loop output starts the next article only when the prior item finishes or is skipped. A long wait can delay later items in that poll.
 
@@ -41,7 +46,7 @@ The fetch gets 30 seconds per attempt, with up to three retries, two seconds apa
 
 ## 2. Drafting and the single repair
 
-**Draft input** accepts only `openai` or `anthropic`. The IF node selects one Basic LLM Chain. Independent chat and Structured Output Parser connections keep model selection explicit. Changing the provider variable changes the route. Each chain receives the same [system](../prompts/brand-voice.md) and [task](../prompts/repurpose-prompt.md) prompts.
+**Use OpenAI?** selects one Basic LLM Chain from the `openai` or `anthropic` choice in Config. Each chain has its own chat model and Structured Output Parser. Both receive the same [system](../prompts/brand-voice.md) and [task](../prompts/repurpose-prompt.md) prompts.
 
 The parser requires exactly four fields with the expected types. The [quality checker](../scripts/quality-check.ts) handles editorial constraints separately so a structurally valid but oversized draft can be repaired. It counts Unicode code points and whitespace-separated words including the final URL. X's native weighted character rules can differ, so verify in the publishing tool. Voice and summary checks are heuristics. The reviewer owns factual accuracy, context and the strength of the hook.
 
@@ -61,11 +66,13 @@ The repair input includes `previous_drafts`. That field sets `llm_retries` to on
 
 When the second lookup finds no match, Sheets returns an empty item. **Restore review** puts the decision and approved copy back on that item so the next two branches can read the decision directly.
 
-On approval the webhook requests a Discord message response with `wait=true` and disables allowed mentions. Only after a successful request do two `ready` rows go to **Publish Queue**. The X content cell is a JSON array so post boundaries survive export. LinkedIn is plain text. Raw Sheet writes keep model content from becoming a spreadsheet formula. A human or an authorized scheduler owns final publication. Direct X publishing requires paid API access.
+**Post to Discord** uses the Discord node and a saved **Discord Webhook** credential. Its webhook operation lacks an allowed mentions setting. Before review, **Quality check** replaces the @ in Discord user, role and mass mentions with a full width ＠ so the reviewed copy cannot trigger those mentions. The node waits for Discord to confirm delivery before writing two `ready` rows to **Publish Queue**. The X content cell is a JSON array so post boundaries survive export. LinkedIn is plain text. Raw Sheet writes keep model content from becoming a spreadsheet formula. A human or an authorized scheduler owns final publication. Direct X publishing requires paid API access.
 
 **One run row** runs once for all input items, so two queued channels produce one log entry. Rejected items go through **Rejected** first. Expiry goes straight to the log. Timestamps are UTC.
 
 ## Partial failure recovery
+
+An Error Trigger starts a separate execution without access to the failed run’s Config node. **Get alert destination** calls the published main workflow using the workflow ID supplied by n8n. **Alert settings request** runs through Config and returns only the chat ID. This path stops before article processing. The handler reads the original error from **Workflow failed**. If the main workflow is unpublished, calls are restricted or Telegram itself is down, check **Executions** directly.
 
 The separate [handler](../workflows/error-handler.json) formats workflow name, failed node, error and execution link when available. Trigger failures may lack a link. The main workflow saves failed executions. Treat history as sensitive because it contains source text and drafts. Keep Telegram access restricted and use an appropriate retention policy.
 
@@ -80,15 +87,20 @@ Discord and Sheets cannot commit atomically. If an approved run fails, open **Ex
 
 ## Compatibility and verification
 
-The reference install used n8n **2.50.23**, base nodes **2.50.20** and LangChain nodes **2.50.21**. Both files imported via `n8n import:workflow --separate --input=workflows/` in an isolated local instance. The n8n Workflow SDK validated both against those packages' node schemas. The HTML node extracted the [sample](../samples/input-article.md) from live Grass HTML. Local tests simulate response data. Credentialed Cloud delivery remains a live acceptance step.
+The reference install used n8n **2.50.23**, base nodes **2.50.20** and LangChain nodes **2.50.21**. Both files imported via `n8n import:workflow --separate --input=workflows/` in an isolated local instance. The HTML node extracted the [sample](../samples/input-article.md) from live Grass HTML. Local tests simulate response data. Credentialed Cloud delivery remains a live acceptance step.
+
+The separate n8n Workflow SDK check returns one warning for Discord. Its generated schema checks `sendLegacy` against channel operations. In the installed Discord node, choosing **Webhook** hides the channel selector and exposes **Send a Message** as `sendLegacy`. The native node accepted the exported parameters. A test with a simulated network request verified the credential type, approved text and delivery confirmation option.
 
 A local n8n rehearsal used a temporary copy with simulated external services and four input items. It exercised the real loop, HTML extraction, checks and decision branches. One approval reached the simulated Discord step and produced two queue rows. One rejection produced a rejection row. One timeout produced only a log entry. A duplicate skipped drafting. The three completed decisions each produced one log row.
+
+In a separate test, the handler received a simulated failure and called a published local test workflow. It retrieved the configured chat ID and prepared a Telegram alert without running the article steps.
 
 | Node group | Exported type versions |
 | --- | --- |
 | RSS Feed Trigger, Manual Trigger, Error Trigger, Sticky Note | 1 |
 | Edit Fields, Loop Over Items, HTTP Request, HTML | 3.5, 3, 4.5, 1.3 |
 | Code, IF, Google Sheets, Telegram | 2, 2.4, 4.7, 1.2 |
+| Discord, Execute Sub-workflow, Execute Sub-workflow Trigger | 2, 1.4, 1.3 |
 | Basic LLM Chain, OpenAI Chat Model, Anthropic Chat Model, Structured Output Parser | 1.9, 1.3, 1.6, 1.3 |
 
 The model defaults are `gpt-4.1-mini` and `claude-sonnet-4-6`. Check availability in your provider account. Cloud versions and UI labels may differ. The JSON generator in [build-workflows.ts](../scripts/build-workflows.ts) keeps IDs stable across prompt edits. Rebuild, validate and reimport when changing source files.
