@@ -6,6 +6,8 @@ I built Sprout as a case study for the way Grass shares its blog posts. Grass is
 
 ## See it in action
 
+[Watch the two minute Sprout demo](https://www.youtube.com/watch?v=95sKlZhBdXs)
+
 [Read the recording script](docs/DEMO-SCRIPT.md) · [See the sample drafts](samples/output-drafts.json) · [Set up Sprout](docs/SETUP.md)
 
 ## What would you check?
