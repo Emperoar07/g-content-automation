@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { qualityCheck } from './quality-check.ts';
+import { prepareDrafts, qualityCheck } from './quality-check.ts';
 import * as cover from './cover.ts';
 import * as review from './review.ts';
 import * as code from './node-code.ts';
@@ -199,7 +199,7 @@ function main() {
     connect(chain, next, 1);
   }
   provider('Gemini', 2420, -300, 'lmChatGoogleGemini',
-    { modelName: 'models/gemini-2.5-flash', options: { maxOutputTokens: 4096 } }, 'Groq drafts');
+    { modelName: 'models/gemini-3.5-flash-lite', options: { maxOutputTokens: 4096 } }, 'Groq drafts');
   provider('Groq', 2860, -160, 'lmChatGroq',
     { model: 'llama-3.3-70b-versatile', options: {} }, 'OpenRouter drafts');
   // OpenAI Chat Model v1 exposes Base URL on the node. Also pin it in its own credential.
@@ -211,7 +211,8 @@ function main() {
   provider('Anthropic', 3180, 520, 'lmChatAnthropic', { model: locator('claude-sonnet-4-6'), options: {} });
   js('Drafting failed', 3800, 540, code.failed);
   connect('Drafting failed', 'Append Run Log');
-  js('Quality check', 3800, 0, qualityCheck.toString().replace(/[ \t]+$/gm, '') + '\n' + code.check);
+  const checks = [prepareDrafts, qualityCheck].map(fn => fn.toString().replace(/[ \t]+$/gm, ''));
+  js('Quality check', 3800, 0, [...checks, code.check].join('\n'));
   test('Needs first repair?', 4020, 0, '!$json.passed && $json.llm_retries === 0');
   path('Quality check', 'Needs first repair?', 'Draft input');
 

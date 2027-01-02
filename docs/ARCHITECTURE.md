@@ -12,7 +12,7 @@ Sprout keeps up to 12,000 characters of article text. It checks the main article
 
 The default setting is `free_fallback`. Sprout asks Gemini first. If the call fails or the reply cannot be read, Sprout waits two seconds and asks Gemini once more. Two failed attempts send the same request to Groq. OpenRouter gets the same chance if Groq fails. As soon as one service returns a usable set of drafts, Sprout stops trying other services.
 
-The free allowance depends on the account. Google now sends requests for Gemini 2.5 Flash to Gemini 3.5 Flash Lite. Groq lists Llama 3.3 70B for Enterprise. For a free Groq account, choose an available model such as GPT OSS 120B. See the [setup guide](SETUP.md) for limits and account settings.
+Sprout starts with Gemini 3.5 Flash Lite. The free allowance depends on the account. Groq lists Llama 3.3 70B for Enterprise. For a free Groq account, choose an available model such as GPT OSS 120B. See the [setup guide](SETUP.md) for limits and account settings.
 
 If you choose `openai` or `anthropic`, Sprout tries only that account. Both get the same second chance. The default never switches to either paid account.
 
@@ -37,7 +37,9 @@ Sprout adds `llm_provider` after the reply passes this check. It reads the name 
 
 ## Checking the writing
 
-The [writing checks](../scripts/quality-check.ts) count posts, characters and words. They look for missing links, unfinished text, hype, emoji and dashes. Links keep their original punctuation. Sprout also makes Discord mentions harmless before showing the reviewer the draft. A person still needs to check facts and decide whether the writing sounds right.
+Sprout stops before review if the X thread is empty or any X, Discord or LinkedIn post is blank. This also applies to a rewrite. Sprout replaces links in those posts with the original article address. It puts the Discord link on its own last line. Telegram uses the corrected announcement.
+
+The [writing checks](../scripts/quality-check.ts) count posts, characters and words after the links are corrected. They look for missing links, unfinished text, hype, emoji and dashes. Sprout also makes Discord mentions harmless before showing the reviewer the draft. A person still needs to check facts and decide whether the writing sounds right.
 
 | What happened | What Sprout does |
 | --- | --- |

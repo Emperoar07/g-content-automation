@@ -55,7 +55,7 @@ The usual order is Gemini, Groq and OpenRouter. Create a free key for each servi
 
 1. Sign in to [Google AI Studio](https://aistudio.google.com/apikey). Open **API keys → Create API key**. Choose or create a project with free access and copy the key.
 2. Open **Gemini chat** and create a **Google Gemini (PaLM) API** credential. Paste the key in **API Key** and keep the suggested host. This is `GEMINI_API_KEY` in the settings list.
-3. Google now [sends requests for Gemini 2.5 Flash to Gemini 3.5 Flash Lite](https://ai.google.dev/gemini-api/docs/deprecations). Sprout keeps the requested 2.5 Flash name. If the editor will not accept it, choose Gemini 3.5 Flash Lite directly.
+3. **Gemini chat** uses Gemini 3.5 Flash Lite. Check that your account includes free access to this model.
 
 ### Groq
 

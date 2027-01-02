@@ -4,9 +4,8 @@ main{max-width:740px;padding:32px 20px 80px;margin:auto;overflow-wrap:anywhere}
 header,.actions,label{display:flex;align-items:center;gap:12px}
 header,.actions{justify-content:space-between}
 header{border-bottom:1px solid #ced7cc;padding-bottom:18px}
-b,h1,h2{font-family:Georgia,serif;line-height:1.15}
-b{font-size:28px}
-b:before{content:"";display:inline-block;background:#4b8554;border-radius:100% 0;width:18px;height:22px;margin-right:8px}
+header svg{display:block;width:min(156px,48%);height:auto}
+h1,h2{font-family:Georgia,serif;line-height:1.15}
 small{font:600 12px system-ui;letter-spacing:.12em;text-transform:uppercase;color:#50695d}
 h1{font-size:clamp(32px,6vw,52px);letter-spacing:-.035em;margin:32px 0 16px}
 h2{font-size:26px;margin:8px 0}

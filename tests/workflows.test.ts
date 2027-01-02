@@ -20,7 +20,8 @@ it('keeps the Sprout workflow names and the error link together', () => {
   const pkg = read('package.json');
   expect(pkg.name).toBe('sproutcontentengine');
   expect(pkg.description).toBe("Turn one blog post into approved posts for every channel, in your brand's voice.");
-  expect(readFileSync('README.md', 'utf8').replaceAll('\r\n', '\n')).toMatch('# Sprout\n\n' + pkg.description);
+  expect(readFileSync('README.md', 'utf8').replaceAll('\r\n', '\n')).toContain(
+    '# <img src="assets/SproutStem.svg" alt="Sprout" width="230">\n\n' + pkg.description);
 });
 
 // Exercise the checked-in JS with the small subset of the n8n context it consumes.
@@ -80,7 +81,7 @@ it('starts on Gemini and only uses a free OpenRouter model on the default route'
   expect(route('Free fallback?', 1)).toEqual(['Use OpenAI?']);
   expect(route('Use OpenAI?')).toEqual(['OpenAI drafts']);
   expect(route('Use OpenAI?', 1)).toEqual(['Anthropic drafts']);
-  expect(node('Gemini chat').parameters.modelName).toBe('models/gemini-2.5-flash');
+  expect(node('Gemini chat').parameters.modelName).toBe('models/gemini-3.5-flash-lite');
   expect(node('Groq chat').parameters.model).toBe('llama-3.3-70b-versatile');
   expect(node('OpenRouter chat').parameters.options).toMatchObject({ baseURL: 'https://openrouter.ai/api/v1' });
   const startWith = (model: string) => run('Start article', { ...config, link: url, OPENROUTER_MODEL: model });
@@ -114,8 +115,64 @@ it.each([
   expect(log).toMatchObject({ llm_provider: source, decision: 'approved', llm_retries: 0 });
 });
 
+it.each([
+  { x_thread: [] }, { x_thread: ' ' }, { x_thread: null }, { x_thread: [' \t\n'] },
+  { x_thread: [...drafts.x_thread, ''] }, { discord_announcement: '\n  ' },
+  { discord_announcement: undefined }, { linkedin_post: '' }, { linkedin_post: null },
+])('stops an empty draft before review on both attempts (%#)', change => {
+  const output = { ...drafts, ...change };
+  for (const request of [{ article }, { article, previous_drafts: drafts }]) {
+    expect(() => run('Quality check', { output }, { 'Draft input': request })).toThrow(/blank/);
+  }
+});
+
+it('corrects every channel before checking, saving and preparing Telegram copy', () => {
+  const wrong = 'https://invented.example/other?item=42#top';
+  const output = {
+    ...drafts,
+    x_thread: drafts.x_thread.map((post, i) => i === 0 ?
+      'Read http://wrong.example/a, then www.wrong.example/b' : post.replace(url, wrong)),
+    discord_announcement: drafts.discord_announcement.replace('\n' + url, ' <' + wrong + '>'),
+    linkedin_post: drafts.linkedin_post.replace(url, 'HTTPS://wrong.example/post.'),
+  };
+  const checked = run('Quality check', { output }, { 'Draft input': { article } })[0].json;
+  expect(checked.passed).toBe(true);
+  expect(checked.drafts.x_thread[0]).toBe('Read ' + url + ', then ' + url);
+  expect(checked.drafts.x_thread.slice(1)).toEqual(drafts.x_thread.slice(1));
+  expect(checked.drafts.discord_announcement).toBe(drafts.discord_announcement);
+  expect(checked.drafts.linkedin_post).toBe(drafts.linkedin_post);
+  const row = save(checked);
+  expect(row.telegram_post).toBe(drafts.discord_announcement);
+  expect(JSON.stringify(row)).not.toMatch(/wrong\.example|invented\.example/);
+});
+
+it('checks the length after a rewrite replaces a short link with the real article link', () => {
+  const replacement = url + '?query=$&value=2';
+  const request = { article: { ...article, url: replacement }, previous_drafts: drafts };
+  const result = run('Quality check', { ...drafts,
+    x_thread: [...drafts.x_thread.slice(0, -1), 'a'.repeat(255) + ' https://x.co/a'],
+    discord_announcement: 'Title\n• First www.wrong.example\n• Second https://bad.example',
+  }, { 'Draft input': request })[0].json;
+  expect(result.drafts.x_thread.at(-1)).toBe('a'.repeat(255) + ' ' + replacement);
+  expect(result.drafts.linkedin_post.endsWith(replacement)).toBe(true);
+  expect(result.drafts.discord_announcement).toBe('Title\n• First\n• Second\n' + replacement);
+  expect(result.issues).toContain('X 6 exceeds 280 characters');
+});
+
+it('moves an inline Discord link without losing prose and keeps the LinkedIn ending rule', () => {
+  const output = {
+    ...drafts,
+    discord_announcement: 'Title\n• Read [the study](https://example.org/report) for details.\n• Check the figures.',
+    linkedin_post: 'See (https://example.org/report) for the results.',
+  };
+  const result = run('Quality check', output, { 'Draft input': { article } })[0].json;
+  expect(result.drafts.discord_announcement).toBe('Title\n• Read the study for details.\n• Check the figures.\n' + url);
+  expect(result.drafts.linkedin_post).toBe('See ' + url + ' for the results.');
+  expect(result.issues).toContain('End the LinkedIn post with the article link');
+});
+
 it('credits the final provider when a rewrite changes providers', () => {
-  const first = run('Quality check', { ...drafts, x_thread: [] }, { 'Draft input': { article } }, 'Gemini drafts')[0].json;
+  const first = run('Quality check', { ...drafts, x_thread: drafts.x_thread.slice(0, 3) }, { 'Draft input': { article } }, 'Gemini drafts')[0].json;
   const request = run('Draft input', first, { 'Clean article': start })[0].json;
   const fixed = run('Quality check', drafts, { 'Draft input': request }, 'Groq drafts')[0].json;
   expect(fixed).toMatchObject({ passed: true, llm_provider: 'groq', llm_retries: 1, quality_passed_first_try: false });
@@ -239,6 +296,14 @@ function review(row = saved, body?: object, query = form) {
 }
 const render = (data: unknown, refs: Record<string, unknown> = {}) =>
   run('Show page', data, { Config: config, ...refs })[0].json;
+it('uses the original sweeping stem artwork on every private page', () => {
+  const logo = readFileSync('assets/SproutStem.svg', 'utf8');
+  for (const view of [review(), { view: 'dashboard' }, { view: 'denied' }]) {
+    expect(render(view).html).toContain('<header>' + logo + '<small>Private review</small>');
+  }
+  const refs = { 'Decision row': { decision: 'rejected' } };
+  expect(render({ view: 'result' }, refs).html).toContain(logo);
+});
 const approval = { ...form, decision: 'approve' };
 const submit = (fields: object, row = saved) => review(row, { ...approval, ...fields });
 

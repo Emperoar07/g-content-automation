@@ -64,9 +64,7 @@ if (!['gemini', 'groq', 'openrouter', 'openai', 'anthropic'].includes(llm_provid
 }
 const request = $('Draft input').last(0, -1).json;
 const result = $input.first().json;
-const drafts = { ...(result.output ?? result) };
-// Discord's webhook node has no allowed_mentions field. Make mentions inert before review.
-drafts.discord_announcement = drafts.discord_announcement.replace(/@(?=everyone|here|[!&]?\d+>)/gi, '＠');
+const drafts = prepareDrafts(result.output ?? result, request.article.url);
 const review = qualityCheck(drafts, request.article.url);
 const llm_retries = request.previous_drafts ? 1 : 0;
 return [{ json: { drafts, ...review, llm_retries, llm_provider,

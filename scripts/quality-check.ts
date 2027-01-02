@@ -5,7 +5,48 @@ export type Drafts = {
   summary_for_reviewer: string;
 };
 
-// Self-contained so the build can embed this exact function in n8n's JS sandbox.
+// Both functions run inside the exported Quality check node, including on rewrites.
+export function prepareDrafts(drafts: Drafts, url: string): Drafts {
+  const blank = (text: unknown) => typeof text !== 'string' || !text.trim();
+  const { x_thread, discord_announcement, linkedin_post } = drafts;
+  if (!Array.isArray(x_thread) || !x_thread.length || x_thread.some(blank)) {
+    throw new Error('The X thread is missing or contains a blank post.');
+  }
+  if (blank(discord_announcement)) throw new Error('The Discord announcement is blank.');
+  if (blank(linkedin_post)) throw new Error('The LinkedIn post is blank.');
+  if (blank(url)) throw new Error('The article link is missing.');
+
+  // Treat a link in brackets as a single link. Never interpret $ in the source URL
+  // as a replacement instruction. Keep sentence punctuation outside inline links.
+  const links = /(?:\bhttps?:\/\/|\/\/|\bwww\.)[^\s<>"“”]+|(?<![\w@.-])(?:[\w-]+\.)+[a-z]{2,}\b(?:[/?#][^\s<>"“”]*)?/gi;
+  function correct(text: string, discord = false) {
+    let found = false;
+    const plain = text.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/gi, '$1 $2')
+      .replace(/<(https?:\/\/[^\s>]+)>/gi, '$1')
+      .replace(/\(((?:https?:\/\/|www\.)[^\s)]+)\)/gi, '$1');
+    const end = plain.trimEnd().length;
+    const copy = plain.replace(links, (match: string, offset: number) => {
+      found = true;
+      if (match === url || offset + match.length === end) return discord ? '' : url;
+      const punctuation = match.match(/[.,!?;:)\]’]+$/u)?.[0] ?? '';
+      return discord ? punctuation : url + punctuation;
+    });
+    if (!discord || !found) return copy;
+    const body = copy.replace(/[ \t]+([.,!?;:])/g, '$1').replace(/[ \t]{2,}/g, ' ')
+      .split(/\r?\n/).map(line => line.trimEnd()).filter(Boolean).join('\n');
+    return body + '\n' + url;
+  }
+
+  // Discord webhooks can notify everyone. Neutralize mentions before inserting the real link.
+  const announcement = discord_announcement.replace(/@(?=everyone|here|[!&]?\d+>)/gi, '＠');
+  return {
+    ...drafts,
+    x_thread: x_thread.map(post => correct(post)),
+    discord_announcement: correct(announcement, true),
+    linkedin_post: correct(linkedin_post),
+  };
+}
+
 export function qualityCheck(drafts: Drafts, url: string) {
   const issues: string[] = [];
   const { x_thread: thread, discord_announcement: discord, linkedin_post: linkedin } = drafts;
