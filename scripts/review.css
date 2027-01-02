@@ -2,9 +2,9 @@
 body{margin:0;background:#f6f7f1;color:#142e27;font:17px/1.55 system-ui,sans-serif}
 main{max-width:740px;padding:32px 20px 80px;margin:auto;overflow-wrap:anywhere}
 header,.actions,label{display:flex;align-items:center;gap:12px}
-header,.actions{justify-content:space-between}
-header{border-bottom:1px solid #ced7cc;padding-bottom:18px}
-header svg{display:block;width:min(156px,48%);height:auto}
+.actions{justify-content:space-between}
+header{border-bottom:1px solid #ced7cc;padding-bottom:18px;gap:16px;font-size:20px;line-height:1.2}
+header img{display:block;height:28px;width:auto}
 h1,h2{font-family:Georgia,serif;line-height:1.15}
 small{font:600 12px system-ui;letter-spacing:.12em;text-transform:uppercase;color:#50695d}
 h1{font-size:clamp(32px,6vw,52px);letter-spacing:-.035em;margin:32px 0 16px}

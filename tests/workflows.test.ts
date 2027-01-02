@@ -370,13 +370,16 @@ function review(row = saved, body?: object, query = form) {
 }
 const render = (data: unknown, refs: Record<string, unknown> = {}) =>
   run('Show page', data, { Config: config, ...refs })[0].json;
-it('uses the original sweeping stem artwork on every private page', () => {
-  const logo = readFileSync('assets/SproutStem.svg', 'utf8');
-  for (const view of [review(), { view: 'dashboard' }, { view: 'denied' }]) {
-    expect(render(view).html).toContain('<header>' + logo + '<small>Private review</small>');
-  }
+it('shows only the repository logo and the plain Sprout name in each header', () => {
+  const src = 'https://raw.githubusercontent.com/Emperoar07/sprout/main/assets/SproutStem.svg';
   const refs = { 'Decision row': { decision: 'rejected' } };
-  expect(render({ view: 'result' }, refs).html).toContain(logo);
+  for (const view of [review(), { view: 'dashboard' }, { view: 'denied' }, { view: 'result' }]) {
+    const { html } = render(view, refs);
+    expect(html.match(/<header>.*?<\/header>/gs)).toEqual([
+      '<header><img src="' + src + '" alt="" width="92" height="28"><span>Sprout</span></header>',
+    ]);
+    expect(html).toContain('<meta name="referrer" content="no-referrer">');
+  }
 });
 const approval = { ...form, decision: 'approve' };
 const submit = (fields: object, row = saved) => review(row, { ...approval, ...fields });
@@ -570,7 +573,7 @@ it('keeps text when the image is missing, invalid or unavailable', async () => {
     expect(row.image_file_id).toBe('');
     expect(row.image_note).toContain('Text only');
     expect(row.image_url).toBe(image_url);
-    expect(render(review(row)).html).not.toContain('<img');
+    expect(render(review(row)).html).not.toContain('<figure><img');
     expect(submit({discord:'yes'},row).withImage).toEqual([]);
   }
   expect(await run('Check cover file', {error:'offline'})).toEqual([{json:{valid:false}}]);
@@ -581,8 +584,8 @@ it('keeps text when the image is missing, invalid or unavailable', async () => {
 it('shows the saved cover above the drafts and lets the reviewer remove it', () => {
   const row = {...saved,image_file_id:'sample'};
   const html = render({...review(row),preview:'data:image/webp;base64,example'}).html;
-  expect(html.indexOf('<img')).toBeGreaterThan(0);
-  expect(html.indexOf('<img')).toBeLessThan(html.indexOf('class="channel"'));
+  expect(html.indexOf('<figure><img')).toBeGreaterThan(0);
+  expect(html.indexOf('<figure><img')).toBeLessThan(html.indexOf('class="channel"'));
   expect(html).toContain('Remove image');
   expect(html).toContain('querySelectorAll(".channel:checked")');
   const fields = {preview:'sample',telegram:'yes',linkedin:'yes'};
