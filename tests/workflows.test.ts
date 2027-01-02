@@ -57,6 +57,10 @@ it('keeps all Sheet and Telegram destinations tied to the shared settings', () =
     expect(n.parameters.documentId).toMatchObject({ value: "={{ $('Config').first().json.SHEET_ID }}" });
   }
   for (const n of main.nodes.filter(n => n.type.endsWith('.telegram'))) {
+    if (n.name === 'Reply got it') {
+      expect(n.parameters.chatId).toBe("={{ $('Telegram Trigger').first().json.message.chat.id }}");
+      continue;
+    }
     const field = ['Post to Telegram', 'Send Telegram photo'].includes(n.name) ? 'TELEGRAM_CHANNEL_ID' : 'TELEGRAM_CHAT_ID';
     expect(n.parameters.chatId).toBe("={{ $('Config').first().json." + field + " }}");
   }
@@ -70,6 +74,64 @@ it.each(['openai', 'anthropic'])('selects %s without sending settings to the mod
   expect(condition('Use OpenAI?', input, refs)).toBe(provider === 'openai');
 });
 const route = (source: string, output = 0) => main.connections[source].main[output].map(edge => edge.node);
+
+it('sends the first Telegram link directly to Config and replies only to its original chat', () => {
+  expect(node('Telegram Trigger')).toMatchObject({
+    type: 'n8n-nodes-base.telegramTrigger', parameters: { updates: ['message'] },
+  });
+  expect(route('Telegram Trigger')).toEqual(['Extract first URL']);
+  expect(route('Extract first URL')).toEqual(['Reply got it', 'Config']);
+  expect(main.connections['Reply got it']).toBeUndefined();
+  expect(node('Reply got it')).toMatchObject({
+    type: 'n8n-nodes-base.telegram', onError: 'continueRegularOutput',
+    parameters: { operation: 'sendMessage', text: 'Got it, generating drafts…',
+      additionalFields: { appendAttribution: false } },
+  });
+  const message = { chat: { id: -42 }, text: 'Please draft (' + url + '). Also https://example.org/second' };
+  const chat = String(node('Reply got it').parameters.chatId).slice(3,-2);
+  expect(new Function('$', 'return ' + chat)((name: string) => {
+    expect(name).toBe('Telegram Trigger');
+    return { first: () => ({ json: { message } }) };
+  })).toBe(message.chat.id);
+  const input = run('Extract first URL', { message });
+  expect(input).toEqual([{ json: { link: url } }]);
+  const refs = { 'Telegram Trigger': { message } };
+  expect(condition('Only need chat ID?', input[0].json, refs)).toBe(false);
+  expect(condition('Web request?', input[0].json, refs)).toBe(false);
+  expect(condition('Read feed images?', input[0].json, refs)).toBe(false);
+  expect(route('Read feed images?', 1)).toEqual(['Start article']);
+});
+
+it.each([
+  ['http://example.org/story', 'http://example.org/story'],
+  ['Read this\nhttps://example.org/blog/(one)?a=2&b=3#part', 'https://example.org/blog/(one)?a=2&b=3'],
+  ['<HTTPS://example.org/article>', 'HTTPS://example.org/article'],
+  ['Read https://example.org?post=4.', 'https://example.org?post=4'],
+  ['See (https://example.org/story_(series))', 'https://example.org/story_(series)'],
+])('passes Telegram links through the normal article steps for %s', (text, expected) => {
+  const message = { text, chat: { id: 42 } };
+  const input = run('Extract first URL', { message })[0].json;
+  const receipt = { ok: true, result: { text: 'Got it, generating drafts…' } };
+  const started = run('Start article', { ...receipt, ...config }, { 'Extract first URL': input })[0].json;
+  expect(started.url).toBe(expected);
+  const cleaned = run('Clean article', { headline: 'Article', articleBody: 'Text '.repeat(30) },
+    { 'Start article': started })[0].json;
+  expect(cleaned.article.url).toBe(expected);
+  expect(render(review({ ...saved, article_url: expected })).html).toContain(
+    'href="' + expected.replaceAll('&', '&amp;') + '">Read the article');
+});
+
+it.each(['', 'hello', '/start', 'www.example.org', 'ftp://example.org/a', 'https://', undefined])(
+  'stops without a reply or a draft for Telegram text %s', text => {
+    expect(run('Extract first URL', { message: { text, chat: { id: 42 } } })).toEqual([]);
+  });
+
+it('ignores Telegram channel posts, messages from bots and messages without a chat', () => {
+  const message = { text: url, chat: { id: 42 } };
+  expect(run('Extract first URL', { channel_post: message })).toEqual([]);
+  expect(run('Extract first URL', { message: { ...message, from: { is_bot: true } } })).toEqual([]);
+  expect(run('Extract first URL', { message: { text: url } })).toEqual([]);
+});
 
 it('starts on Gemini and only uses a free OpenRouter model on the default route', () => {
   const fields = node('Config').parameters.assignments as { assignments: {name: string; value: string}[] };

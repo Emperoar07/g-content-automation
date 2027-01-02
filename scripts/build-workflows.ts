@@ -14,7 +14,7 @@ const ai = '@n8n/n8n-nodes-langchain.';
 const versions = {
   googleDrive: 3, rssFeedRead: 1.2, webhook: 2.3, respondToWebhook: 1.5, crypto: 2, linkedIn: 1, twitter: 2,
   rssFeedReadTrigger: 1, manualTrigger: 1, set: 3.5, splitInBatches: 3, code: 2,
-  httpRequest: 4.5, html: 1.3, googleSheets: 4.7, if: 2.4, telegram: 1.2,
+  httpRequest: 4.5, html: 1.3, googleSheets: 4.7, if: 2.4, telegram: 1.2, telegramTrigger: 1.5,
   stickyNote: 1, errorTrigger: 1, executeWorkflow: 1.4, executeWorkflowTrigger: 1.3, discord: 2,
   chainLlm: 1.9, lmChatOpenAi: 1.3, lmChatGoogleGemini: 1.2, lmChatGroq: 1,
   lmChatAnthropic: 1.6, outputParserStructured: 1.3,
@@ -111,6 +111,18 @@ function main() {
     includeOtherFields: true, options: {},
   });
   path('Manual test', 'Paste article URL', 'Config');
+  add('Telegram Trigger', 'telegramTrigger', -1160, 0, {
+    updates: ['message'], additionalFields: {},
+  }, { webhookId: id('Telegram Trigger') });
+  js('Extract first URL', -940, 0, code.telegramLink);
+  add('Reply got it', 'telegram', -720, -220, {
+    resource: 'message', operation: 'sendMessage',
+    chatId: "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+    text: 'Got it, generating drafts…', additionalFields: { appendAttribution: false },
+  }, { onError: 'continueRegularOutput' });
+  // The upper branch replies first. Config receives the link, never Telegram's send receipt.
+  path('Telegram Trigger', 'Extract first URL', 'Reply got it');
+  connect('Extract first URL', 'Config');
   connect('Grass Learn hourly', 'Config');
   connect('Alert settings request', 'Config');
   test('Only need chat ID?', 220, 0, "$('Alert settings request').isExecuted");

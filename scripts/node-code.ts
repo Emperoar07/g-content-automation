@@ -1,9 +1,25 @@
 import * as cover from './cover.ts';
 
-// JavaScript for n8n's run-once-for-all-items sandbox. Each loop handles one article.
-// Explicit latest-run references also work after a wait, when item links may be lost.
-export const start = cover.find + String.raw`
-const { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = $input.first().json;
+// Use the same public article address rules at intake, fetch and canonical link selection.
+const articleLink = String.raw`
+const isArticleLink = value => /^https?:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#][^\s\\<>"\x60]*)?$/i.test(value);
+`;
+
+export const telegramLink = articleLink + String.raw`
+const message = $input.first().json.message;
+if (typeof message?.text !== 'string' || message.chat?.id == null || message.from?.is_bot) return [];
+for (const [candidate] of message.text.matchAll(/\bhttps?:\/\/[^\s<>"“”]+/gi)) {
+  let link = candidate.replace(/[.,!?;:'’…\]}]+$/u, '');
+  // Keep parentheses inside a slug but drop a closing one that wraps the whole link.
+  if (link.endsWith(')') && link.split(')').length > link.split('(').length) link = link.slice(0, -1);
+  if (isArticleLink(link)) return [{ json: { link } }];
+}
+return [];`;
+
+export const start = articleLink + cover.find + String.raw`
+const { LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = item;
+// Read the extracted link even if Telegram has replaced the input with its send receipt.
+const link = $('Extract first URL').isExecuted ? $('Extract first URL').first().json.link : item.link;
 if (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {
   throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');
 }
@@ -17,22 +33,22 @@ if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\w.-]+)*\/?$/i.test($input.first().js
   throw new Error('Set WEBHOOK_BASE_URL in Config to the public address before /sprout/review');
 }
 const url = String(link ?? '').trim().split('#')[0];
-if (!/^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s\\]*)?$/i.test(url)) {
-  throw new Error('Paste the public article link starting with https://');
+if (!isArticleLink(url)) {
+  throw new Error('Use a public article link starting with https:// or http://');
 }
 return [{ json: { url, feedImages, started_at: new Date().toISOString() } }];`;
 
-export const article = String.raw`
+export const article = articleLink + String.raw`
 const input = $('Start article').last(0, -1).json;
 const page = $input.first().json;
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 const title = clean(page.headline || page.ogTitle || page.pageTitle);
 const body = clean(page.grassBody || page.articleBody || page.mainBody);
 if (!title || body.length < 80) throw new Error('Sprout could not read this article. Check the link and the page layout.');
-const origin = input.url.match(/^https:\/\/[^/]+/i)[0];
+const origin = input.url.match(/^https?:\/\/[^/?#]+/i)[0];
 let canonical = clean(page.canonical).split('#')[0];
 if (/^\/(?!\/)/.test(canonical)) canonical = origin + canonical;
-const url = /^https:\/\/[a-z0-9.-]+\.[a-z]{2,}(?:\/[^\s\\]*)?$/i.test(canonical) ? canonical : input.url;
+const url = isArticleLink(canonical) ? canonical : input.url;
 ` + cover.resolve + String.raw`
 const published = clean(page.published || page.time || page.grassDate).replace(/^Published\s+/i, '');
 return [{ json: {

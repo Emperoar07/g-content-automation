@@ -88,7 +88,7 @@ If your editor blocks a free test because the two paid accounts are missing, mak
 ## 5. Connect your accounts
 
 1. Open the verified [BotFather](https://t.me/BotFather) in Telegram. Send `/newbot` and choose a name and a username ending in `bot`. Copy the token. Open your new bot and press **Start**.
-2. In **Send review link**, create a **Telegram API** credential. Paste the token in **Access Token**. Choose that account in **Post to Telegram**, **Send Telegram photo**, **Alert drafting failure** and **Alert reviewer**. That last step is in **Sprout: Error Alerts**.
+2. In **Send review link**, create a **Telegram API** credential or choose your saved bot. If you are creating one, paste the token in **Access Token**. Choose the same account in **Telegram Trigger**, **Reply got it**, **Post to Telegram**, **Send Telegram photo**, **Alert drafting failure** and **Alert reviewer**. That last step is in **Sprout: Error Alerts**.
 3. To find your private chat number, create a temporary workflow. Add **Telegram Trigger**, choose your bot and **Message** and click **Execute step**. Send the bot a private message. Copy **Output → JSON → message → chat → id**.
 4. Open the Telegram channel settings. Choose **Administrators**, add the bot and allow it to post messages. For a public channel you can use its name starting with `@`. For a private channel choose **Channel Post** in the temporary trigger, run it and post to the channel. Copy **channel_post → chat → id**, including the minus sign. Stop and discard the temporary workflow.
 5. In **Find prior run** choose **Google Sheets OAuth2 API → Sign in with Google**. Use the account that owns the spreadsheet. Select that account in every Google Sheets step in Sprout.
@@ -130,7 +130,9 @@ Open **Config** in **Sprout: Blog to Social**. Enter each value as text. Leave *
 | `LINKEDIN_PERSON_ID` | Your LinkedIn member ID. |
 | `X_ACCOUNT` | Your connected X account name. Leave it empty for **Publish Queue**. |
 
-Publish the main workflow to turn on the pages and hourly checks. To test only pasted links, disable **Grass Learn hourly** before publishing. Publish again after you change Config.
+Before publishing, open **Telegram Trigger** and keep **Message** selected. Under **Additional Fields**, choose **Restrict to Chat IDs** and enter your private chat number. You can list other trusted chats separated by commas. Leaving this blank lets anyone who can message the bot start a run and use your writing allowance.
+
+Publish the main workflow to turn on Telegram messages, the pages and hourly checks. Telegram sends incoming messages to one place per bot. Stop any temporary tests with that bot before publishing. To test only pasted links, disable **Grass Learn hourly** and **Telegram Trigger** before publishing. Publish again after you change Config.
 
 Open **Open drafts** and copy its **Production URL**. Add `?token=` and your dashboard token to the end. Bookmark this private address. It shows the latest 50 drafts. Sprout makes a separate random key for each review. To cancel a leaked review link, clear its `review_token` cell. Replace a leaked dashboard token in Config and publish again.
 
@@ -138,7 +140,9 @@ Anyone who can see Config, past runs or the spreadsheet may have access to the r
 
 ## 7. Try a real article
 
-1. **Paste article URL** contains the [sample Grass article](../samples/input-article.md). Choose **Manual test**. Check the saved copy in **Drafts**.
+Send your bot a public blog link starting with `https://` or `http://` in a text message. Sprout replies “Got it, generating drafts…” in that chat. It uses only the first link and stays quiet if there is no link. The private review goes to the chat set in `TELEGRAM_CHAT_ID`. If you send an article Sprout already saved, you get the reply but no new draft.
+
+1. Check the saved copy in **Drafts**. You can also try the [sample Grass article](../samples/input-article.md) in n8n. Open **Paste article URL** and choose **Manual test**.
 2. Open **Review drafts** in Telegram. Read the article and check the claims. All boxes should be empty. Look at the blog cover above the drafts. You can tick **Remove image** for one channel or all the channels you choose. This alone will never turn on approval. Select only your private test channel. **Approve** turns green.
 3. Approve once. Check the results, the post link in **Drafts** and the decision and time in **Run Log**. Open the review again. The channel you just used should be gone.
 4. If X is disconnected, choose X and approve. Check **Publish Queue** for the thread. To close the rest, add an optional reason and choose **Reject**.
@@ -146,7 +150,7 @@ Anyone who can see Config, past runs or the spreadsheet may have access to the r
 
 ## If the cover is missing
 
-Look at `image_url` and `image_note` in **Drafts**. Sprout checks the feed image, then the cover listed on the page, then the first image in the article. Pasted links start with the page. Sprout accepts JPG, PNG, GIF and WebP files up to 5 MB. Each channel may have tighter limits.
+Look at `image_url` and `image_note` in **Drafts**. Sprout checks the feed image, then the cover listed on the page, then the first image in the article. Links from Telegram or **Manual test** start with the page. Sprout accepts JPG, PNG, GIF and WebP files up to 5 MB. Each channel may have tighter limits.
 
 If there is no usable file, Sprout sends text and records why. It also sends text if it cannot open the saved copy. If a channel refuses a file, check the channel for a post first. You can reopen a failed draft and choose **Remove image** before trying again. You do not need to buy a separate image plan for Discord, Telegram or personal LinkedIn posts.
 

@@ -214,7 +214,7 @@ if (view === 'review') {
     const hidden = (name, value) => '<input type="hidden" name="' + name + '" value="' + escape(value) + '">';
     body = (status === 409 ? hint('Check the latest drafts and choose at least one available channel.') : '') +
       '<p class="intro">' + escape(row.summary_for_reviewer) + '</p>' +
-      (/^https:\/\//i.test(row.article_url) ? '<a target="_blank" rel="noreferrer" href="' +
+      (/^https?:\/\//i.test(row.article_url) ? '<a target="_blank" rel="noreferrer" href="' +
         escape(row.article_url) + '">Read the article</a>' : '') +
       (row.issues ? '<aside><strong>Check before you approve</strong><div class="copy">' + escape(row.issues) + '</div></aside>' : '') +
       '<form method="post" action="' + escape(reviewURL()) + '">' +

@@ -16,7 +16,7 @@ A draft saying the speed test covered all 100 pages would sound convincing and s
 
 ## How it works
 
-1. Sprout checks the [Grass blog](https://www.grass.io/feed.xml) every hour. You can also paste a link. Sprout skips articles already saved or reviewed.
+1. Send your bot a blog link in Telegram. Sprout uses the first link in your message and replies in the same chat. You can also paste a link in n8n or let Sprout check the [Grass blog](https://www.grass.io/feed.xml) every hour. Sprout skips articles already saved or reviewed.
 2. Sprout writes a post for each channel using your [voice guide](prompts/brand-voice.md) and [writing instructions](prompts/repurpose-prompt.md).
 3. Sprout stops if a draft is empty. It corrects links to point to the original article, checks length and wording, and asks for one rewrite if needed. It saves the cover in Google Drive and the drafts in Google Sheets, then sends you a private **Review drafts** link in Telegram.
 4. Open the link and check the facts and any warnings. Every box starts empty. Check the cover above the drafts. Tick **Remove image** for one post or for all the posts you select. Choose Discord, LinkedIn, Telegram or X, then select **Approve**. Without an X connection, Sprout saves the thread in **Publish Queue** for you to share later.
