@@ -219,8 +219,7 @@
         "additionalFields": {
           "appendAttribution": false
         }
-      },
-      "onError": "continueRegularOutput"
+      }
     },
     {
       "id": "e0d35e2c-e418-421f-83b0-b58eadba70ac",
@@ -2937,7 +2936,13 @@
             "node": "Reply got it",
             "type": "main",
             "index": 0
-          },
+          }
+        ]
+      ]
+    },
+    "Reply got it": {
+      "main": [
+        [
           {
             "node": "Config",
             "type": "main",

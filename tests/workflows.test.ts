@@ -75,15 +75,16 @@ it.each(['openai', 'anthropic'])('selects %s without sending settings to the mod
 });
 const route = (source: string, output = 0) => main.connections[source].main[output].map(edge => edge.node);
 
-it('sends the first Telegram link directly to Config and replies only to its original chat', () => {
+it('requires a successful reply in the original Telegram chat before Config', () => {
   expect(node('Telegram Trigger')).toMatchObject({
     type: 'n8n-nodes-base.telegramTrigger', parameters: { updates: ['message'] },
   });
   expect(route('Telegram Trigger')).toEqual(['Extract first URL']);
-  expect(route('Extract first URL')).toEqual(['Reply got it', 'Config']);
-  expect(main.connections['Reply got it']).toBeUndefined();
+  expect(route('Extract first URL')).toEqual(['Reply got it']);
+  expect(route('Reply got it')).toEqual(['Config']);
+  expect(node('Reply got it')).not.toHaveProperty('onError');
   expect(node('Reply got it')).toMatchObject({
-    type: 'n8n-nodes-base.telegram', onError: 'continueRegularOutput',
+    type: 'n8n-nodes-base.telegram',
     parameters: { operation: 'sendMessage', text: 'Got it, generating drafts…',
       additionalFields: { appendAttribution: false } },
   });

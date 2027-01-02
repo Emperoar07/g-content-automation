@@ -6,7 +6,7 @@ Sprout turns each article into posts for Discord, LinkedIn, Telegram and X. Gras
 
 Sprout checks the [Grass blog](https://www.grass.io/feed.xml) hourly. You can also paste an article link in n8n or message the bot in Telegram. Each article gets its own review. The next article can start as soon as the private link goes out.
 
-**Telegram Trigger** listens for new messages. **Extract first URL** takes the first public web link from the text. Without a link the run stops quietly. **Reply got it** replies in the original chat. The link goes straight to **Config**, just like a pasted link. A failed reply does not stop drafting. Only the reviewer’s chat receives the private review link.
+**Telegram Trigger** listens for new messages. **Extract first URL** takes the first public web link from the text. Without a link the run stops quietly. **Reply got it** replies in the original chat. Sprout waits for Telegram to confirm the reply before it reaches **Config**. If the reply fails, drafting stops. **Start article** reads the original link from **Extract first URL**. Only the reviewer’s chat receives the private review link.
 
 Sprout keeps up to 12,000 characters of article text. It checks the main article link against **Drafts** and **Run Log**. A saved draft or an earlier decision stops a repeat. A writing failure still allows another try.
 

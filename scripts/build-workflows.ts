@@ -119,10 +119,8 @@ function main() {
     resource: 'message', operation: 'sendMessage',
     chatId: "={{ $('Telegram Trigger').first().json.message.chat.id }}",
     text: 'Got it, generating drafts…', additionalFields: { appendAttribution: false },
-  }, { onError: 'continueRegularOutput' });
-  // The upper branch replies first. Config receives the link, never Telegram's send receipt.
-  path('Telegram Trigger', 'Extract first URL', 'Reply got it');
-  connect('Extract first URL', 'Config');
+  });
+  path('Telegram Trigger', 'Extract first URL', 'Reply got it', 'Config');
   connect('Grass Learn hourly', 'Config');
   connect('Alert settings request', 'Config');
   test('Only need chat ID?', 220, 0, "$('Alert settings request').isExecuted");
