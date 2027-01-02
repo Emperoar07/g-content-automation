@@ -35,7 +35,7 @@ The **Structured Output Parser** checks the shape of the reply. It requires the 
 | `linkedin_post` | One post for LinkedIn |
 | `summary_for_reviewer` | Two sentences about the article and the writing angle |
 
-Sprout adds `llm_provider` after the reply passes this check. It reads the name of the step that delivered the drafts. If a rewrite comes from a different service, Telegram and **Run Log** show the service that wrote the final version.
+Sprout records the service that wrote the final version in the `llm_provider` column of **Drafts** and **Run Log**.
 
 ## Checking the writing
 
@@ -64,7 +64,7 @@ Discord displays the attached file in the message. LinkedIn uploads it through t
 
 ## Reviewing and publishing
 
-Telegram sends the title, summary, writing service and a private **Review drafts** link. The page and the form both check the random key stored with that draft. The drafts page has a separate key and lists up to 50 recent reviews. Keep both kinds of links private.
+Telegram sends the title, a short summary, the result of the writing checks and a private **Review drafts** link. The page and the form both check the random key stored with that draft. The drafts page has a separate key and lists up to 50 recent reviews. Keep both kinds of links private.
 
 Sprout reads the sheet again when you approve. It accepts only channels marked `not_posted` or `failed` and uses the saved text. A stale selection sends nothing. A rejection closes the remaining posts and saves your reason if you gave one.
 

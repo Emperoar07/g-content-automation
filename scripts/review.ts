@@ -46,7 +46,6 @@ const row = $('Draft row').last(0, -1).json;
 const text = [
   'Sprout: drafts ready for review', escape(row.article_title),
   escape(Array.from(row.summary_for_reviewer).slice(0, 500).join('')),
-  'Written by ' + escape(row.llm_provider),
   row.issues ? 'Please check the notes before you approve.' : 'Checks passed',
   '<a href="' + escape(privateLink(row)) + '">Review drafts</a>'
 ].join('\n\n');

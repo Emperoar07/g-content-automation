@@ -173,7 +173,10 @@ it.each([
   expect(checked.llm_provider).toBe(source);
   expect(checked.drafts).toEqual(drafts);
   const row = save(checked);
-  expect(packet(row)).toContain('Written by ' + source);
+  expect(row.llm_provider).toBe(source);
+  const message = packet(row);
+  expect(message).not.toContain('Written by');
+  expect(message.toLowerCase()).not.toContain(source);
   const log = run('Decision row', [], { Config: config, 'Check review': { row, decision: 'approved' } })[0].json;
   expect(log).toMatchObject({ llm_provider: source, decision: 'approved', llm_retries: 0 });
 });
