@@ -18,7 +18,7 @@ Sprout keeps up to 12,000 characters of article text. It checks the main article
 
 The default setting is `free_fallback`. Sprout asks Gemini first. If the call fails or the reply cannot be read, Sprout waits two seconds and asks Gemini once more. Two failed attempts send the same request to Groq. OpenRouter gets the same chance if Groq fails. As soon as one service returns a usable set of drafts, Sprout stops trying other services.
 
-Sprout starts with Gemini 3.5 Flash Lite. The free allowance depends on the account. Groq lists Llama 3.3 70B for Enterprise. For a free Groq account, choose an available model such as GPT OSS 120B. See the [setup guide](SETUP.md) for limits and account settings.
+Sprout starts with Gemini 3.5 Flash Lite. Groq uses GPT OSS 120B. The free allowance depends on your account. See the [setup guide](SETUP.md) for limits and account settings.
 
 If you choose `openai` or `anthropic`, Sprout tries only that account. Both get the same second chance. The default never switches to either paid account.
 
@@ -28,7 +28,9 @@ The n8n **Basic LLM Chain** step sends instructions to a writing service. Its bu
 
 Each writing step uses **Retry On Fail** with two total attempts and **Continue (using error output)**. The second exit leads to the next service or to the failure log. Libraries inside a service may also repeat network requests. The limit of two applies to attempts made by the workflow. A provider may count more requests.
 
-All five steps read the same [voice guide](../prompts/brand-voice.md) and [writing instructions](../prompts/repurpose-prompt.md). Each reads the latest **Draft input** directly. The next service sees the original article and any requested changes. It never receives the previous service’s error message or the chat and spreadsheet settings.
+All five services use the same [voice guide](../prompts/brand-voice.md) and [writing instructions](../prompts/repurpose-prompt.md). Sprout asks each service to identify the main topic from the title and body, use only facts from the article and keep all four fields on that topic.
+
+Sprout handles one article at a time. **Draft input** passes that article to the writer. For a rewrite it also includes the previous drafts and the list of changes. If a service fails, **Groq input** or **OpenRouter input** restores the request for that attempt. This keeps the error message out of the writing instructions. If the article is missing, the writing step reads it from **Clean article** for the current run.
 
 The **Structured Output Parser** checks the shape of the reply. It requires the same four fields from every service.
 
@@ -57,6 +59,8 @@ The [writing checks](../scripts/quality-check.ts) count posts, characters and wo
 | No service can finish the draft or rewrite | Record `llm_failed` and send an alert without any drafts |
 
 A rewrite starts with the first service in the selected order. The field `llm_retries` counts only editorial rewrites. It is zero or one. Switching services does not use the rewrite.
+
+After saving the drafts, Sprout tries to send the private review link up to three times. It waits one second between attempts. Trying again does not write or save the drafts again.
 
 ## Keeping the original cover
 

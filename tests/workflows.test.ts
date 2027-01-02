@@ -192,7 +192,7 @@ it('starts on Gemini and only uses a free OpenRouter model on the default route'
   expect(route('Use OpenAI?')).toEqual(['OpenAI drafts']);
   expect(route('Use OpenAI?', 1)).toEqual(['Anthropic drafts']);
   expect(node('Gemini chat').parameters.modelName).toBe('models/gemini-3.5-flash-lite');
-  expect(node('Groq chat').parameters.model).toBe('llama-3.3-70b-versatile');
+  expect(node('Groq chat').parameters.model).toBe('openai/gpt-oss-120b');
   expect(node('OpenRouter chat').parameters.options).toMatchObject({ baseURL: 'https://openrouter.ai/api/v1' });
   const startWith = (model: string) => run('Start article', { ...config, link: url, OPENROUTER_MODEL: model });
   expect(startWith('provider/model:free')[0].json.url).toBe(url);
@@ -200,8 +200,42 @@ it('starts on Gemini and only uses a free OpenRouter model on the default route'
   expect(() => startWith('provider/model:free,paid')).toThrow(/OPENROUTER_MODEL/);
 });
 
+const promptFile = (file: string) => readFileSync('prompts/' + file + '.md', 'utf8').replaceAll('\r\n', '\n').trim();
+
+it.each(['Gemini', 'Groq', 'OpenRouter', 'OpenAI', 'Anthropic'])(
+  'passes the current article and rewrite notes to %s across successive articles', provider => {
+    const params = node(provider + ' drafts').parameters;
+    expect(params.messages).toEqual({ messageValues: [
+      { type: 'SystemMessagePromptTemplate', message: promptFile('brand-voice') },
+    ] });
+    expect(params.text).toBe('=' + promptFile('repurpose-prompt'));
+    const expression = String(params.text).split('\nInput\n')[1];
+    expect(expression).toBe("{{ JSON.stringify($json.article ? $json : { article: $('Clean article').first().json.article }) }}");
+    const evaluate = new Function('$json', '$', 'return ' + expression.slice(2, -2));
+    const serviceError = { error: 'Simulated failure' };
+    for (const current of [article, { title: 'Another article', url: url + '?story=2', body: 'Different facts' }]) {
+      const clean = { ...start, article: current };
+      const render = (input: unknown) => JSON.parse(evaluate(input, (name: string) => {
+        expect(name).toBe('Clean article');
+        return { first: () => ({ json: clean }) };
+      }));
+      expect(render(serviceError)).toEqual({ article: current });
+      const issues = ['Expand the LinkedIn post'];
+      for (const rewrite of [false, true]) {
+        const previous = rewrite ? { passed: false, issues, drafts } : {};
+        const request = run('Draft input', previous, { 'Clean article': clean })[0].json;
+        const input = ['Groq', 'OpenRouter'].includes(provider)
+          ? run(provider + ' input', serviceError, { 'Draft input': request })[0].json
+          : request;
+        expect(render(input)).toEqual(rewrite
+          ? { article: current, previous_drafts: drafts, issues }
+          : { article: current });
+      }
+    }
+  });
+
 it.each([
-  ['Gemini', 'Groq drafts'], ['Groq', 'OpenRouter drafts'], ['OpenRouter', 'Drafting failed'],
+  ['Gemini', 'Groq input'], ['Groq', 'OpenRouter input'], ['OpenRouter', 'Drafting failed'],
   ['OpenAI', 'Drafting failed'], ['Anthropic', 'Drafting failed'],
 ])('retries %s once, routes only failures onward and records a success', (provider, fallback) => {
   const label = provider + ' drafts';
@@ -210,11 +244,8 @@ it.each([
   });
   expect(route(label)).toEqual(['Quality check']);
   expect(route(label, 1)).toEqual([fallback]);
+  if (fallback.endsWith(' input')) expect(route(fallback)).toEqual([fallback.replace(' input', ' drafts')]);
   expect(node(provider + ' schema').parameters).toEqual(node('Gemini schema').parameters);
-  const prompt = String(node(label).parameters.text);
-  expect(prompt).toContain('Read the full article:\n[article url]');
-  expect(prompt).toContain("$('Draft input').last(0, -1).json");
-  expect(prompt).not.toContain('$json');
   const refs = { 'Draft input': { article }, 'Clean article': start };
   const checked = run('Quality check', { output: drafts }, refs, label)[0].json;
   const source = provider.toLowerCase();
@@ -444,6 +475,12 @@ it('shows only the Sprout logo in each header', () => {
 });
 const approval = { ...form, decision: 'approve' };
 const submit = (fields: object, row = saved) => review(row, { ...approval, ...fields });
+
+it('tries the private review message up to three times without repeating the save', () => {
+  expect(node('Send review link')).toMatchObject({ retryOnFail: true, maxTries: 3, waitBetweenTries: 1000 });
+  expect(node('Save draft')).not.toHaveProperty('retryOnFail');
+  expect(route('Send review link')).toEqual(['One article']);
+});
 
 it('stores all copy before the private message and skips the saved article next time', () => {
   expect(route('Needs first repair?', 1)).toEqual(['Private key for draft']);

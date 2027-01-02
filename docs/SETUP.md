@@ -61,7 +61,7 @@ The usual order is Gemini, Groq and OpenRouter. Create a free key for each servi
 
 1. Sign in to [Groq Console](https://console.groq.com/keys). Choose **API Keys → Create API Key**, give it a name and copy it.
 2. Open **Groq chat**, create a **Groq** credential and paste `GROQ_API_KEY` in **API Key**.
-3. **Check the model before your first run.** Sprout includes Llama 3.3 70B Versatile as requested. [Groq lists it for Enterprise](https://console.groq.com/docs/models) and [retired it from general access](https://console.groq.com/docs/deprecations). For a free account open **Groq chat → Model** and select **GPT OSS 120B** if your account lists it. This uses your Groq key. If the selected model is unavailable during a run, Sprout tries OpenRouter after the second attempt.
+3. Open **Groq chat** and check that **Model** shows GPT OSS 120B (`openai/gpt-oss-120b`). Sprout selects it for you. Check [Groq’s model list](https://console.groq.com/docs/models) if you cannot find it. If Groq fails twice, Sprout tries OpenRouter.
 
 ### OpenRouter
 
@@ -74,7 +74,7 @@ The usual order is Gemini, Groq and OpenRouter. Create a free key for each servi
 | Service | What to check |
 | --- | --- |
 | [Gemini](https://ai.google.dev/gemini-api/docs/rate-limits) | Google limits requests per minute, the amount of text per minute and requests per day for each project. [View your current allowance](https://aistudio.google.com/rate-limit) because it varies by model and account. Daily limits reset at midnight Pacific time. |
-| [Groq](https://console.groq.com/docs/rate-limits) | The free table lists GPT OSS 120B at 10 requests a minute and 100 a day. It also allows 8,000 tokens a minute and 200,000 a day. A token is a small piece of text. Llama 3.3 70B has no listed free allowance. |
+| [Groq](https://console.groq.com/docs/rate-limits) | The free table lists GPT OSS 120B at 10 requests a minute and 100 a day. It also allows 8,000 tokens a minute and 200,000 a day. A token is a small piece of text. |
 | [OpenRouter](https://openrouter.ai/docs/api/reference/limits) | The published limits for free models are 20 requests a minute and 50 a day for accounts with less than 10 credits purchased. Check your account for changes. A free model may be busy even when you have requests left. |
 
 A second attempt and a rewrite can each use more of your allowance. No provider guarantees free access. The workflow never switches to your paid OpenAI or Anthropic account on its own.
@@ -157,6 +157,8 @@ Look at `image_url` and `image_note` in **Drafts**. Sprout checks the feed image
 If there is no usable file, Sprout sends text and records why. It also sends text if it cannot open the saved copy. If a channel refuses a file, check the channel for a post first. You can reopen a failed draft and choose **Remove image** before trying again. You do not need to buy a separate image plan for Discord, Telegram or personal LinkedIn posts.
 
 ## If something goes wrong
+
+If the review message does not arrive, check **Drafts** first. Sprout saves the drafts before it sends the link. **Send review link** tries up to three times, with one second between attempts. You can also open the draft from your private drafts page.
 
 If Telegram is silent, check the bot, chat number and channel permissions. If the review link fails, check the published address and the saved draft key. If writing fails, check the account limits and look for `llm_failed` in **Run Log**. You can run that article again.
 

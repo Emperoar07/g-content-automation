@@ -76,11 +76,11 @@ function graph(name: string, workflowId: string) {
       }, options: { cellFormat: 'RAW', ...(operation === 'append' ? { useAppend: true } : {}) },
     }, extra);
   }
-  function send(label: string, x: number, y: number, parse_mode: string, destination = chatId) {
+  function send(label: string, x: number, y: number, parse_mode: string, destination = chatId, extra: Fields = {}) {
     return add(label, 'telegram', x, y, {
       resource: 'message', operation: 'sendMessage', chatId: destination, text: '={{ $json.text }}',
       additionalFields: { parse_mode, appendAttribution: false, disable_web_page_preview: true },
-    });
+    }, extra);
   }
   const workflow = { id: workflowId, name, active: false, nodes, connections,
     settings: { executionOrder: 'v1', saveDataErrorExecution: 'all', timezone: 'UTC',
@@ -185,7 +185,7 @@ function main() {
 
   note('03 · Draft and check', 1860, 2300, 'Sprout tries Gemini, Groq and OpenRouter in order. Each gets a second try after two seconds. Choose OpenAI or Anthropic in Config if you want to use a paid account. Sprout asks for one rewrite if the copy needs work.', 6);
   js('Draft input', 1980, 0, code.prepare);
-  sheet('Find existing draft', 'Drafts', 1760, 480, 'read', 'article_url', "={{ $('Clean article').last(0, -1).json.article.url }}");
+  sheet('Find existing draft', 'Drafts', 1760, 480, 'read', 'article_url', "={{ $('Clean article').first().json.article.url }}");
   test('Already saved?', 1980, 480, '!!$json.draft_id');
   connect('Already logged?', 'Find existing draft', 1);
   path('Find existing draft', 'Already saved?', loop);
@@ -218,10 +218,15 @@ function main() {
     connect(chain, 'Quality check');
     connect(chain, next, 1);
   }
+  // Error outputs can contain only an error. Restore the current request, including rewrite notes.
+  for (const [name, x, y] of [['Groq', 2640, -300], ['OpenRouter', 3080, -160]] as const) {
+    const restore = js(name + ' input', x, y, "return [{ json: $('Draft input').first()?.json ?? {} }];");
+    connect(restore, name + ' drafts');
+  }
   provider('Gemini', 2420, -300, 'lmChatGoogleGemini',
-    { modelName: 'models/gemini-3.5-flash-lite', options: { maxOutputTokens: 4096 } }, 'Groq drafts');
+    { modelName: 'models/gemini-3.5-flash-lite', options: { maxOutputTokens: 4096 } }, 'Groq input');
   provider('Groq', 2860, -160, 'lmChatGroq',
-    { model: 'llama-3.3-70b-versatile', options: {} }, 'OpenRouter drafts');
+    { model: 'openai/gpt-oss-120b', options: {} }, 'OpenRouter input');
   // OpenAI Chat Model v1 exposes Base URL on the node. Also pin it in its own credential.
   provider('OpenRouter', 3300, 0, 'lmChatOpenAi', {
     model: "={{ $('Config').first().json.OPENROUTER_MODEL }}",
@@ -243,7 +248,7 @@ function main() {
   js('Draft row', 4460, 0, articleFooter.toString() + '\n' + review.saveDraft);
   sheet('Save draft', 'Drafts', 6000, 0);
   js('Review packet', 6220, 0, review.packet);
-  send('Send review link', 6440, 0, 'HTML');
+  send('Send review link', 6440, 0, 'HTML', chatId, { retryOnFail: true, maxTries: 3, waitBetweenTries: 1000 });
   connect('Needs first repair?', 'Private key for draft', 1);
   note('Save the original cover', 5480, 1180, 'Sprout keeps one private copy in Google Drive. If the picture is missing, Sprout saves the text and a note in Drafts.', 5);
   test('Cover found?', 4680, 0, "!!$json.image_url && !!$('Config').first().json.COVER_FOLDER_ID");
@@ -256,7 +261,7 @@ function main() {
   test('Usable image?', 5340, 240, '$json.valid');
   add('Keep cover', 'googleDrive', 5560, 240, {
     resource: 'file', operation: 'upload', inputDataFieldName: 'cover',
-    name: "={{ $('Draft row').last(0, -1).json.draft_id + '_' + $binary.cover.fileName }}",
+    name: "={{ $('Draft row').first().json.draft_id + '_' + $binary.cover.fileName }}",
     driveId: locator('My Drive', 'list'), folderId: locator("={{ $('Config').first().json.COVER_FOLDER_ID }}"),
     options: { simplifyOutput: true },
   }, isolate);
@@ -383,7 +388,7 @@ function main() {
   js('Channel result', 4480, 1600, review.outcome);
   sheet('Save channel result', 'Drafts', 4700, 1600, 'update', undefined, undefined, isolate);
   js('Confirm save', 4920, 1600, `const saved = $input.first().json;
-const patch = $('Channel result').last(0, -1).json;
+const patch = $('Channel result').first().json;
 return [{json: {...patch, unsaved: !!saved.error || saved.draft_id !== patch.draft_id}}];`);
   path('Channel result', 'Save channel result', 'Confirm save', each);
   js('Decision row', 4480, 1120, review.log);

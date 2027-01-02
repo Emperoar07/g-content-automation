@@ -89,7 +89,7 @@ export function qualityCheck(drafts: Drafts, url: string, isRewrite = false) {
     const change = words < 120
       ? 'Expand the post with facts or examples from the article.'
       : 'Shorten the post by cutting repetition and less important details.';
-    issues.push(problem + ' ' + change + ' Aim for 145 words including the label and link.');
+    issues.push(problem + ' ' + change + ' Aim for 150 words including the label and link.');
   }
   const summary = drafts.summary_for_reviewer;
   if ((summary.match(/[.!?]+(?=\s|$)/g)?.length ?? 0) !== 2 || !/[.!?]$/.test(summary.trim())) {

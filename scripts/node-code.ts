@@ -54,7 +54,7 @@ const fetchUrl = path.endsWith('/') ? url : path + '/' + url.slice(path.length);
 return [{ json: { url, fetchUrl, feedImages, started_at: new Date().toISOString() } }];`;
 
 export const article = articleLink + String.raw`
-const input = $('Start article').last(0, -1).json;
+const input = $('Start article').first().json;
 const page = $input.first().json;
 const clean = s => String(s ?? '').replace(/\s+/g, ' ').trim();
 const title = clean(page.headline || page.ogTitle || page.pageTitle);
@@ -79,7 +79,7 @@ return [{ json: match?.json ?? {} }];`;
 
 export const prepare = String.raw`
 const previous = $input.first().json;
-const article = $('Clean article').last(0, -1).json.article;
+const article = $('Clean article').first().json.article;
 const request = { article };
 if (previous.passed === false) {
   request.previous_drafts = previous.drafts;
@@ -93,7 +93,7 @@ const llm_provider = $prevNode.name.replace(/ drafts$/, '').toLowerCase();
 if (!['gemini', 'groq', 'openrouter', 'openai', 'anthropic'].includes(llm_provider)) {
   throw new Error('Unknown draft source');
 }
-const request = $('Draft input').last(0, -1).json;
+const request = $('Draft input').first().json;
 const result = $input.first().json;
 const drafts = prepareDrafts(result.output ?? result, request.article.url);
 const llm_retries = request.previous_drafts ? 1 : 0;
@@ -108,9 +108,9 @@ return [{ json: { article_url, started_at, finished_at, duration_seconds,
   quality_passed_first_try, llm_retries, decision, llm_provider } }];`;
 
 export const failed = String.raw`
-const { article, started_at } = $('Clean article').last(0, -1).json;
+const { article, started_at } = $('Clean article').first().json;
 const article_url = article.url;
-const llm_retries = $('Draft input').last(0, -1).json.previous_drafts ? 1 : 0;
+const llm_retries = $('Draft input').first().json.previous_drafts ? 1 : 0;
 const quality_passed_first_try = false;
 const decision = 'llm_failed';
 const llm_provider = 'none';

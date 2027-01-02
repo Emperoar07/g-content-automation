@@ -61,7 +61,7 @@ return readImage.call(this).then(file => file ?
   [{ json: { valid: true }, binary: file.binary }] : [{ json: { valid: false } }]);`;
 
 export const saved = String.raw`
-const draft = $('Draft row').last(0, -1).json;
+const draft = $('Draft row').first().json;
 const result = $input.first().json;
 const image_file_id = !result.error && result.id && /^[\w-]+$/.test(result.id) ? result.id : '';
 const image_note = image_file_id ? 'Cover saved' : !draft.image_url ? 'No image found. Text only.' :
@@ -83,7 +83,7 @@ export const xUpload = image + String.raw`
 return readImage.call(this).then(file => [{json: { media: file?.bytes.toString('base64') || '' }}]);`;
 
 export const attach = String.raw`
-const item = $('Next X post').last(0, -1).json;
+const item = $('Next X post').first().json;
 const answer = $input.first().json;
 const id = answer.data?.id;
 return [{ json: { ...item, media_id: !answer.error && /^\d+$/.test(id) ? String(id) : '' } }];`;

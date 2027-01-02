@@ -36,8 +36,10 @@ function validateDraftRoutes(flow: Workflow) {
     const label = name + ' drafts';
     const chain = flow.nodes.find(n => n.name === label);
     const routes = flow.connections[label]?.main.map(edges => edges.map(edge => edge.node));
-    const failure = index < 2 ? providers[index + 1] + ' drafts' : 'Drafting failed';
-    if (!isDeepStrictEqual(routes, [['Quality check'], [failure]]) ||
+    const next = index < 2 ? providers[index + 1] : undefined;
+    const failure = next ? next + ' input' : 'Drafting failed';
+    if ((next && !isDeepStrictEqual(flow.connections[failure]?.main.map(edges => edges.map(e => e.node)), [[next + ' drafts']])) ||
+        !isDeepStrictEqual(routes, [['Quality check'], [failure]]) ||
         !chain || !('onError' in chain && chain.onError === 'continueErrorOutput') ||
         !('retryOnFail' in chain && chain.retryOnFail === true) ||
         !('maxTries' in chain && chain.maxTries === 2) ||
@@ -50,6 +52,12 @@ function validateDraftRoutes(flow: Workflow) {
         flow.connections[name + ' chat']?.ai_languageModel?.[0]?.[0]?.node !== label) {
       throw new Error('Check model and parser for ' + label);
     }
+  }
+  const review = flow.nodes.find(n => n.name === 'Send review link');
+  if (!review || !('retryOnFail' in review && review.retryOnFail === true) ||
+      !('maxTries' in review && review.maxTries === 3) ||
+      !('waitBetweenTries' in review && review.waitBetweenTries === 1000)) {
+    throw new Error('Check the retry settings for Send review link');
   }
   const router = flow.nodes.find(n => n.name === 'OpenRouter chat');
   const options = router?.parameters.options as { baseURL?: string } | undefined;

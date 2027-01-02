@@ -15,8 +15,8 @@ const privateLink = row => reviewURL() + '?draft=' + encodeURIComponent(row.draf
 `;
 
 export const saveDraft = String.raw`
-const { article, started_at, image_url = '' } = $('Clean article').last(0, -1).json;
-const { drafts, issues, llm_retries, llm_provider, quality_passed_first_try } = $('Quality check').last(0, -1).json;
+const { article, started_at, image_url = '' } = $('Clean article').first().json;
+const { drafts, issues, llm_retries, llm_provider, quality_passed_first_try } = $('Quality check').first().json;
 const { review_token } = $input.first().json;
 if (!/^[a-f0-9]{64}$/.test(review_token)) throw new Error('Could not make a private review link');
 // Shorten the announcement only. Never cut the label or the article URL.
@@ -43,7 +43,7 @@ for (const key of ['discord', 'linkedin', 'telegram', 'x']) {
 return [{ json: row }];`;
 
 export const packet = common + String.raw`
-const row = $('Draft row').last(0, -1).json;
+const row = $('Draft row').first().json;
 const text = [
   'Sprout: drafts ready for review', escape(row.article_title),
   escape(Array.from(row.summary_for_reviewer).slice(0, 500).join('')),
@@ -124,12 +124,12 @@ return [{ json: { text, ids, parent: ids.at(-1) || '', total: thread.length, use
   image_note: job.json.image_note || row.x_image_note }, ...(use_image ? {binary:job.binary} : {}) }];`;
 
 export const receipt = String.raw`
-const { ids, total, valid, use_image, image_note } = $('Next X post').last(0, -1).json;
+const { ids, total, valid, use_image, image_note } = $('Next X post').first().json;
 const response = $input.first().json;
 const id = response.data?.id ?? response.id;
 const ok = !response.error && /^\d+$/.test(id);
 const saved = ok ? [...ids, String(id)] : ids;
-const missed = valid && use_image && !$('Attach X cover').last(0, -1).json.media_id;
+const missed = valid && use_image && !$('Attach X cover').first().json.media_id;
 return [{ json: { image_note: missed ? 'Upload failed. Text only.' : image_note, x_ids: JSON.stringify(saved), more: ok && saved.length < total,
   complete: ok && saved.length === total, first: saved[0] || '' } }];`;
 
