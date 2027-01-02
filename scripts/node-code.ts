@@ -1,23 +1,41 @@
 import * as cover from './cover.ts';
 
-// Use the same public article address rules at intake, fetch and canonical link selection.
+// Some n8n Code runners omit URL. Check the exact origin and each path segment here.
 const articleLink = String.raw`
-const isArticleLink = value => /^https?:\/\/(?:[a-z0-9-]+\.)+[a-z]{2,}(?:[/?#][^\s\\<>"\x60]*)?$/i.test(value);
+function isArticleLink(value) {
+  if (typeof value !== 'string' || /[\s\\<>"\x00-\x1f\x60]/.test(value)) return false;
+  const path = value.match(/^https:\/\/www\.grass\.io(\/[^?#]*)/i)?.[1];
+  if (!path?.startsWith('/learn/')) return false;
+  const parts = path.slice('/learn/'.length).replace(/\/$/, '').split('/');
+  try {
+    return parts.every(part => {
+      const slug = decodeURIComponent(part);
+      return slug && slug !== '.' && slug !== '..' && !/[\/\\%\x00-\x1f]/.test(slug);
+    });
+  } catch {
+    return false;
+  }
+}
 `;
+
+export const grassFeed = articleLink + 'return $input.all().filter(item => isArticleLink(item.json.link));';
 
 export const telegramLink = articleLink + String.raw`
 const message = $input.first().json.message;
 if (typeof message?.text !== 'string' || message.chat?.id == null || message.from?.is_bot) return [];
-for (const [candidate] of message.text.matchAll(/\bhttps?:\/\/[^\s<>"“”]+/gi)) {
-  let link = candidate.replace(/[.,!?;:'’…\]}]+$/u, '');
-  // Keep parentheses inside a slug but drop a closing one that wraps the whole link.
-  if (link.endsWith(')') && link.split(')').length > link.split('(').length) link = link.slice(0, -1);
-  if (isArticleLink(link)) return [{ json: { link } }];
-}
-return [];`;
+const candidate = message.text.match(/\bhttps?:\/\/[^\s<>"“”]+/i)?.[0];
+if (!candidate) return [];
+let link = candidate.replace(/[,!?;:'’…\]}]+$/u, '').replace(/(?<!\.)\.$/, '');
+// Keep parentheses inside a slug but drop a closing one that wraps the whole link.
+if (link.endsWith(')') && link.split(')').length > link.split('(').length) link = link.slice(0, -1);
+return [{ json: isArticleLink(link) ? { link } : { unsupported: true } }];`;
 
 export const start = articleLink + cover.find + String.raw`
 const { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = item;
+const url = String(link ?? '').trim().split('#')[0];
+if (!isArticleLink(url)) {
+  throw new Error('Only Grass blog links are supported. Paste an article link starting with https://www.grass.io/learn/');
+}
 if (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {
   throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');
 }
@@ -30,11 +48,10 @@ if (!SHEET_ID || !/^[\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadshee
 if (!/^https:\/\/[a-z0-9.-]+(?::\d+)?(?:\/[\w.-]+)*\/?$/i.test($input.first().json.WEBHOOK_BASE_URL ?? '')) {
   throw new Error('Set WEBHOOK_BASE_URL in Config to the public address before /sprout/review');
 }
-const url = String(link ?? '').trim().split('#')[0];
-if (!isArticleLink(url)) {
-  throw new Error('Use a public article link starting with https:// or http://');
-}
-return [{ json: { url, feedImages, started_at: new Date().toISOString() } }];`;
+// Grass redirects article paths to the version with a final slash. Request it directly.
+const path = url.split('?')[0];
+const fetchUrl = path.endsWith('/') ? url : path + '/' + url.slice(path.length);
+return [{ json: { url, fetchUrl, feedImages, started_at: new Date().toISOString() } }];`;
 
 export const article = articleLink + String.raw`
 const input = $('Start article').last(0, -1).json;

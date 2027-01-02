@@ -44,7 +44,7 @@ const config = { LLM_PROVIDER: 'free_fallback', OPENROUTER_MODEL: 'openrouter/fr
 it('keeps the incoming link and shares one Config across all intake paths', () => {
   expect([...main.nodes, ...errors.nodes].filter(n => n.name === 'Config')).toHaveLength(1);
   expect(node('Config').parameters.includeOtherFields).toBe(true);
-  for (const source of ['Paste article URL', 'Grass Learn hourly', 'Alert settings request', 'Open drafts', 'Open review', 'Submit review']) {
+  for (const source of ['Paste article URL', 'Keep Grass articles', 'Alert settings request', 'Open drafts', 'Open review', 'Submit review']) {
     expect(main.connections[source].main[0][0].node).toBe('Config');
   }
   expect(condition('Only need chat ID?', config)).toBe(false);
@@ -58,7 +58,7 @@ it('keeps all Sheet and Telegram destinations tied to the shared settings', () =
     expect(n.parameters.documentId).toMatchObject({ value: "={{ $('Config').first().json.SHEET_ID }}" });
   }
   for (const n of main.nodes.filter(n => n.type.endsWith('.telegram'))) {
-    if (n.name === 'Reply got it') {
+    if (['Reply got it', 'Reply unsupported link'].includes(n.name)) {
       expect(n.parameters.chatId).toBe("={{ $('Telegram Trigger').first().json.message.chat.id }}");
       continue;
     }
@@ -81,7 +81,8 @@ it('requires a successful reply in the original Telegram chat before Config', ()
     type: 'n8n-nodes-base.telegramTrigger', parameters: { updates: ['message'] },
   });
   expect(route('Telegram Trigger')).toEqual(['Extract first URL']);
-  expect(route('Extract first URL')).toEqual(['Reply got it']);
+  expect(route('Extract first URL')).toEqual(['Grass blog link?']);
+  expect(route('Grass blog link?')).toEqual(['Reply got it']);
   expect(route('Reply got it')).toEqual(['Restore URL']);
   expect(route('Restore URL')).toEqual(['Config']);
   expect(node('Reply got it')).not.toHaveProperty('onError');
@@ -98,6 +99,7 @@ it('requires a successful reply in the original Telegram chat before Config', ()
   })).toBe(message.chat.id);
   const input = run('Extract first URL', { message });
   expect(input).toEqual([{ json: { link: url } }]);
+  expect(condition('Grass blog link?', input[0].json)).toBe(true);
   const refs = { 'Telegram Trigger': { message } };
   expect(condition('Only need chat ID?', input[0].json, refs)).toBe(false);
   expect(condition('Web request?', input[0].json, refs)).toBe(false);
@@ -106,24 +108,65 @@ it('requires a successful reply in the original Telegram chat before Config', ()
 });
 
 it.each([
-  ['http://example.org/story', 'http://example.org/story'],
-  ['Read this\nhttps://example.org/blog/(one)?a=2&b=3#part', 'https://example.org/blog/(one)?a=2&b=3'],
-  ['<HTTPS://example.org/article>', 'HTTPS://example.org/article'],
-  ['Read https://example.org?post=4.', 'https://example.org?post=4'],
-  ['See (https://example.org/story_(series))', 'https://example.org/story_(series)'],
+  [url, url],
+  ['Read ' + url + '.', url],
+  ['Read this\nhttps://www.grass.io/learn/(one)?a=2&b=3#part', 'https://www.grass.io/learn/(one)?a=2&b=3'],
+  ['<HTTPS://WWW.GRASS.IO/learn/article>', 'HTTPS://WWW.GRASS.IO/learn/article'],
+  ['Read ' + url + '?post=4.', url + '?post=4'],
+  ['See (https://www.grass.io/learn/story_(series))', 'https://www.grass.io/learn/story_(series)'],
 ])('passes Telegram links through the normal article steps for %s', (text, expected) => {
   const message = { text, chat: { id: 42 } };
   const input = run('Extract first URL', { message })[0].json;
+  expect(condition('Grass blog link?', input)).toBe(true);
   const receipt = { ok: true, result: { text: 'Got it, generating drafts…' } };
   const restored = run('Restore URL', receipt, { 'Extract first URL': input })[0].json;
   expect(restored).toEqual({ link: input.link });
   const started = run('Start article', { ...restored, ...config })[0].json;
   expect(started.url).toBe(expected);
+  expect(started.fetchUrl).toBe(expected.replace(/\/?(\?.*)?$/, '/$1'));
   const cleaned = run('Clean article', { headline: 'Article', articleBody: 'Text '.repeat(30) },
     { 'Start article': started })[0].json;
   expect(cleaned.article.url).toBe(expected);
   expect(render(review({ ...saved, article_url: expected })).html).toContain(
     'href="' + expected.replaceAll('&', '&amp;') + '">Read the article');
+});
+
+it.each([
+  'https://example.org/learn/post', 'http://www.grass.io/learn/post', 'https://grass.io/learn/post',
+  'https://www.grass.io.other.example/learn/post', 'https://www.grass.io@other.example/learn/post',
+  'https://www.grass.io:8080/learn/post', 'https://www.grass.io/learn/', 'https://www.grass.io/learn/?page=1',
+  'https://www.grass.io/learning/post', 'https://www.grass.io/LEARN/post', 'https://www.grass.io/about/',
+  'https://www.grass.io/learn/../about', 'https://www.grass.io/learn/%2e%2e/about',
+  'https://www.grass.io/learn/post/..', 'https://www.grass.io/learn/%2Fother',
+  'https://www.grass.io/learn/..\\about', 'https://www.grass.io/learn/%zz',
+])('rejects %s before fetching an article or confirming a run', link => {
+  const message = { text: link + ' then ' + url, chat: { id: 42 } };
+  const extracted = run('Extract first URL', { message })[0].json;
+  expect(condition('Grass blog link?', extracted)).toBe(false);
+  expect(route('Grass blog link?', 1)).toEqual(['Reply unsupported link']);
+  expect(node('Reply unsupported link').parameters).toMatchObject({
+    operation: 'sendMessage', additionalFields: { appendAttribution: false },
+    text: 'Only Grass blog links are supported. Please send a link from grass.io/learn/',
+  });
+  expect(main.connections['Reply unsupported link']).toBeUndefined();
+  expect(() => run('Start article', { link })).toThrow('Only Grass blog links are supported');
+  expect(run('Keep Grass articles', { link })).toEqual([]);
+});
+
+it('silently skips unsupported feed items and keeps later articles and their images', () => {
+  expect(route('Grass Learn hourly')).toEqual(['Keep Grass articles']);
+  const valid = { link: url, enclosure: { url: 'https://example.org/cover.jpg' } };
+  expect(run('Keep Grass articles', [{}, { link: 'https://example.org/' }, valid])).toEqual([{ json: valid }]);
+});
+
+it('does not follow redirects or replace a Grass link with an outside address', () => {
+  expect(node('Fetch article').parameters).toMatchObject({
+    url: '={{ $json.fetchUrl }}', options: { redirect: { redirect: { followRedirects: false } } },
+  });
+  for (const canonical of ['https://example.org/story', '/about/', '//example.org/learn/post']) {
+    const page = { headline: 'Title', grassBody: 'a'.repeat(100), canonical };
+    expect(run('Clean article', page, { 'Start article': { url } })[0].json.article.url).toBe(url);
+  }
 });
 
 it.each(['', 'hello', '/start', 'www.example.org', 'ftp://example.org/a', 'https://', undefined])(
@@ -312,10 +355,10 @@ it('uses the native Discord webhook and neutralizes mentions before review', () 
   expect(result.drafts.discord_announcement).not.toContain('@');
 });
 it('deduplicates by canonical URL and bounds the text', () => {
-  const clean = run('Clean article', { headline: ' Title ', canonical: '/post/#section',
+  const clean = run('Clean article', { headline: ' Title ', canonical: '/learn/post/#section',
     grassBody: 'a'.repeat(20000), grassDate: 'Published October 8, 2026' }, { 'Start article': { url } })[0].json;
   expect(clean.article.body).toHaveLength(12000);
-  expect(clean.article.url).toBe('https://www.grass.io/post/');
+  expect(clean.article.url).toBe('https://www.grass.io/learn/post/');
   expect(clean.article.published).toBe('October 8, 2026');
   for (const label of ['Already logged?']) {
     expect(condition(label, {})).toBe(false);
@@ -565,7 +608,7 @@ it('resumes a partial X thread at the last confirmed reply', () => {
 });
 
 function findImage(feed = {}, page = {}) {
-  const intake = run('Start article',{...config,link:'https://example.org/blog/post/',...feed})[0].json;
+  const intake = run('Start article',{...config,link:'https://www.grass.io/learn/post/',...feed})[0].json;
   return run('Clean article',{headline:'Story',articleBody:'a'.repeat(100),...page},
     {'Start article':intake})[0].json.image_url;
 }
@@ -576,13 +619,13 @@ it('prefers a feed enclosure or media content over page images', () => {
   const item = run('Match feed item', [{link:'different'}, {link:url, 'media:content':{$:{medium:'image',url:image}}}],
     {'One article':{link:url}})[0].json;
   expect(findImage(item,pageImages)).toBe(image);
-  expect(findImage({enclosure:{type:'audio/mpeg',url:image}},pageImages)).toBe('https://example.org/social.jpg');
+  expect(findImage({enclosure:{type:'audio/mpeg',url:image}},pageImages)).toBe('https://www.grass.io/social.jpg');
 });
 it('uses the page image, then the first body image and resolves relative paths', () => {
-  expect(findImage({},pageImages)).toBe('https://example.org/social.jpg');
-  expect(findImage({}, {...pageImages,ogImage:''})).toBe('https://example.org/blog/cover.webp');
+  expect(findImage({},pageImages)).toBe('https://www.grass.io/social.jpg');
+  expect(findImage({}, {...pageImages,ogImage:''})).toBe('https://www.grass.io/learn/cover.webp');
   expect(findImage({}, {articleImage:'//static.example.org/img.png'})).toBe('https://static.example.org/img.png');
-  expect(findImage({}, {ogImage:'data:image/png,ignored',mainImage:'/post.jpg'})).toBe('https://example.org/post.jpg');
+  expect(findImage({}, {ogImage:'data:image/png,ignored',mainImage:'/post.jpg'})).toBe('https://www.grass.io/post.jpg');
 });
 it('keeps text when the image is missing, invalid or unavailable', async () => {
   expect(findImage()).toBe('');

@@ -88,7 +88,7 @@ If your editor blocks a free test because the two paid accounts are missing, mak
 ## 5. Connect your accounts
 
 1. Open the verified [BotFather](https://t.me/BotFather) in Telegram. Send `/newbot` and choose a name and a username ending in `bot`. Copy the token. Open your new bot and press **Start**.
-2. In **Send review link**, create a **Telegram API** credential or choose your saved bot. If you are creating one, paste the token in **Access Token**. Choose the same account in **Telegram Trigger**, **Reply got it**, **Post to Telegram**, **Send Telegram photo**, **Alert drafting failure** and **Alert reviewer**. That last step is in **Sprout: Error Alerts**.
+2. In **Send review link**, create a **Telegram API** credential or choose your saved bot. If you are creating one, paste the token in **Access Token**. Choose the same account in **Telegram Trigger**, **Reply got it**, **Reply unsupported link**, **Post to Telegram**, **Send Telegram photo**, **Alert drafting failure** and **Alert reviewer**. That last step is in **Sprout: Error Alerts**.
 3. To find your private chat number, create a temporary workflow. Add **Telegram Trigger**, choose your bot and **Message** and click **Execute step**. Send the bot a private message. Copy **Output → JSON → message → chat → id**.
 4. Open the Telegram channel settings. Choose **Administrators**, add the bot and allow it to post messages. For a public channel you can use its name starting with `@`. For a private channel choose **Channel Post** in the temporary trigger, run it and post to the channel. Copy **channel_post → chat → id**, including the minus sign. Stop and discard the temporary workflow.
 5. In **Find prior run** choose **Google Sheets OAuth2 API → Sign in with Google**. Use the account that owns the spreadsheet. Select that account in every Google Sheets step in Sprout.
@@ -140,7 +140,9 @@ Anyone who can see Config, past runs or the spreadsheet may have access to the r
 
 ## 7. Try a real article
 
-Send your bot a public blog link starting with `https://` or `http://` in a text message. Sprout replies “Got it, generating drafts…” in that chat. It uses only the first link and stays quiet if there is no link. The private review goes to the chat set in `TELEGRAM_CHAT_ID`. If you send an article Sprout already saved, you get the reply but no new draft.
+Open the [Grass blog](https://www.grass.io/learn/), choose an article and send its link to your bot. The link must start with `https://www.grass.io/learn/` and point to an article. Sprout checks only the first web link in a message. It stays quiet if there is no link. For any other site or page, the bot asks for a Grass blog link. Pasting an unsupported link in n8n shows an error.
+
+For a Grass article, Sprout replies “Got it, generating drafts…” in that chat. The private review goes to the chat set in `TELEGRAM_CHAT_ID`. If you send an article Sprout already saved, you get the reply but no new draft.
 
 1. Check the saved copy in **Drafts**. You can also try the [sample Grass article](../samples/input-article.md) in n8n. Open **Paste article URL** and choose **Manual test**.
 2. Open **Review drafts** in Telegram. Read the article and check the claims. All boxes should be empty. Look at the blog cover above the drafts. You can tick **Remove image** for one channel or all the channels you choose. This alone will never turn on approval. Select only your private test channel. **Approve** turns green.

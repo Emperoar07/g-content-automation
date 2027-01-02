@@ -92,7 +92,7 @@ function main() {
   const { workflow, add, js, test, sheet, send, path, connect, note } =
     graph('Sprout: Blog to Social', 'GrassSocial00001');
   note('01 · Intake', -560, 1080, 'Open Config to choose who writes the drafts and which free OpenRouter model to use. Add your chat ID and spreadsheet ID. Save keys in Credentials.', 4);
-  add('Grass Learn hourly', 'rssFeedReadTrigger', -260, 0, {
+  add('Grass Learn hourly', 'rssFeedReadTrigger', -500, 0, {
     pollTimes: { item: [{ mode: 'everyHour', minute: 0 }] }, feedUrl: 'https://www.grass.io/feed.xml',
   });
   add('Manual test', 'manualTrigger', -500, 220);
@@ -111,18 +111,26 @@ function main() {
     includeOtherFields: true, options: {},
   });
   path('Manual test', 'Paste article URL', 'Config');
-  add('Telegram Trigger', 'telegramTrigger', -1160, 0, {
+  add('Telegram Trigger', 'telegramTrigger', -1380, 0, {
     updates: ['message'], additionalFields: {},
   }, { webhookId: id('Telegram Trigger') });
-  js('Extract first URL', -940, 0, code.telegramLink);
+  js('Extract first URL', -1160, 0, code.telegramLink);
+  test('Grass blog link?', -940, 0, '!!$json.link');
+  const replyChat = "={{ $('Telegram Trigger').first().json.message.chat.id }}";
   add('Reply got it', 'telegram', -720, -220, {
-    resource: 'message', operation: 'sendMessage',
-    chatId: "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+    resource: 'message', operation: 'sendMessage', chatId: replyChat,
     text: 'Got it, generating drafts…', additionalFields: { appendAttribution: false },
   });
+  add('Reply unsupported link', 'telegram', -720, 220, {
+    resource: 'message', operation: 'sendMessage', chatId: replyChat,
+    text: 'Only Grass blog links are supported. Please send a link from grass.io/learn/',
+    additionalFields: { appendAttribution: false, disable_web_page_preview: true },
+  });
   js('Restore URL', -500, -220, "return [{ json: { link: $('Extract first URL').first().json.link } }];");
-  path('Telegram Trigger', 'Extract first URL', 'Reply got it', 'Restore URL', 'Config');
-  connect('Grass Learn hourly', 'Config');
+  path('Telegram Trigger', 'Extract first URL', 'Grass blog link?', 'Reply got it', 'Restore URL', 'Config');
+  connect('Grass blog link?', 'Reply unsupported link', 1);
+  js('Keep Grass articles', -260, 0, code.grassFeed);
+  path('Grass Learn hourly', 'Keep Grass articles', 'Config');
   connect('Alert settings request', 'Config');
   test('Only need chat ID?', 220, 0, "$('Alert settings request').isExecuted");
   js('Return chat ID', 440, -220, 'return [{ json: { TELEGRAM_CHAT_ID: $input.first().json.TELEGRAM_CHAT_ID } }];');
@@ -152,8 +160,9 @@ function main() {
   js('Match feed item', 1100, 460, cover.feed);
   path('Read feed images?', 'Read feed images', 'Match feed item', 'Start article');
   connect('Read feed images?', 'Start article', 1);
-  add('Fetch article', 'httpRequest', 880, 0, { method: 'GET', url: '={{ $json.url }}',
-    options: { timeout: 30000, response: { response: { responseFormat: 'text', outputPropertyName: 'data' } } } },
+  add('Fetch article', 'httpRequest', 880, 0, { method: 'GET', url: '={{ $json.fetchUrl }}',
+    options: { timeout: 30000, redirect: { redirect: { followRedirects: false } },
+      response: { response: { responseFormat: 'text', outputPropertyName: 'data' } } } },
   { retryOnFail: true, maxTries: 4, waitBetweenTries: 2000 });
   const text = (key: string, cssSelector: string) => ({ key, cssSelector, returnValue: 'text',
     skipSelectors: 'script,style,noscript,nav,footer,aside,button,svg,form,figure,.ins-article-foot' });

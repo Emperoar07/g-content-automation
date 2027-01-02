@@ -25,7 +25,7 @@
       "type": "n8n-nodes-base.rssFeedReadTrigger",
       "typeVersion": 1,
       "position": [
-        -260,
+        -500,
         0
       ],
       "parameters": {
@@ -177,7 +177,7 @@
       "type": "n8n-nodes-base.telegramTrigger",
       "typeVersion": 1.5,
       "position": [
-        -1160,
+        -1380,
         0
       ],
       "parameters": {
@@ -194,12 +194,46 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        -940,
+        -1160,
         0
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const isArticleLink = value => /^https?:\\/\\/(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:[/?#][^\\s\\\\<>\"\\x60]*)?$/i.test(value);\n\nconst message = $input.first().json.message;\nif (typeof message?.text !== 'string' || message.chat?.id == null || message.from?.is_bot) return [];\nfor (const [candidate] of message.text.matchAll(/\\bhttps?:\\/\\/[^\\s<>\"“”]+/gi)) {\n  let link = candidate.replace(/[.,!?;:'’…\\]}]+$/u, '');\n  // Keep parentheses inside a slug but drop a closing one that wraps the whole link.\n  if (link.endsWith(')') && link.split(')').length > link.split('(').length) link = link.slice(0, -1);\n  if (isArticleLink(link)) return [{ json: { link } }];\n}\nreturn [];"
+        "jsCode": "function isArticleLink(value) {\n  if (typeof value !== 'string' || /[\\s\\\\<>\"\\x00-\\x1f\\x60]/.test(value)) return false;\n  const path = value.match(/^https:\\/\\/www\\.grass\\.io(\\/[^?#]*)/i)?.[1];\n  if (!path?.startsWith('/learn/')) return false;\n  const parts = path.slice('/learn/'.length).replace(/\\/$/, '').split('/');\n  try {\n    return parts.every(part => {\n      const slug = decodeURIComponent(part);\n      return slug && slug !== '.' && slug !== '..' && !/[\\/\\\\%\\x00-\\x1f]/.test(slug);\n    });\n  } catch {\n    return false;\n  }\n}\n\nconst message = $input.first().json.message;\nif (typeof message?.text !== 'string' || message.chat?.id == null || message.from?.is_bot) return [];\nconst candidate = message.text.match(/\\bhttps?:\\/\\/[^\\s<>\"“”]+/i)?.[0];\nif (!candidate) return [];\nlet link = candidate.replace(/[,!?;:'’…\\]}]+$/u, '').replace(/(?<!\\.)\\.$/, '');\n// Keep parentheses inside a slug but drop a closing one that wraps the whole link.\nif (link.endsWith(')') && link.split(')').length > link.split('(').length) link = link.slice(0, -1);\nreturn [{ json: isArticleLink(link) ? { link } : { unsupported: true } }];"
+      }
+    },
+    {
+      "id": "04fcdf77-3d41-46f0-85af-5ed2aab2d3a9",
+      "name": "Grass blog link?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        -940,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "c0550a63-03b0-491d-8394-e8e17177c540",
+              "leftValue": "={{ !!$json.link }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       }
     },
     {
@@ -222,6 +256,26 @@
       }
     },
     {
+      "id": "8e9e8609-0064-4e38-86bb-b59a0a8f03b1",
+      "name": "Reply unsupported link",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        -720,
+        220
+      ],
+      "parameters": {
+        "resource": "message",
+        "operation": "sendMessage",
+        "chatId": "={{ $('Telegram Trigger').first().json.message.chat.id }}",
+        "text": "Only Grass blog links are supported. Please send a link from grass.io/learn/",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      }
+    },
+    {
       "id": "a9268376-8a16-4309-8a72-3ec31ea47014",
       "name": "Restore URL",
       "type": "n8n-nodes-base.code",
@@ -233,6 +287,20 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "jsCode": "return [{ json: { link: $('Extract first URL').first().json.link } }];"
+      }
+    },
+    {
+      "id": "5ece8c69-d60b-49ce-895b-f82b80481754",
+      "name": "Keep Grass articles",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -260,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "function isArticleLink(value) {\n  if (typeof value !== 'string' || /[\\s\\\\<>\"\\x00-\\x1f\\x60]/.test(value)) return false;\n  const path = value.match(/^https:\\/\\/www\\.grass\\.io(\\/[^?#]*)/i)?.[1];\n  if (!path?.startsWith('/learn/')) return false;\n  const parts = path.slice('/learn/'.length).replace(/\\/$/, '').split('/');\n  try {\n    return parts.every(part => {\n      const slug = decodeURIComponent(part);\n      return slug && slug !== '.' && slug !== '..' && !/[\\/\\\\%\\x00-\\x1f]/.test(slug);\n    });\n  } catch {\n    return false;\n  }\n}\nreturn $input.all().filter(item => isArticleLink(item.json.link));"
       }
     },
     {
@@ -409,7 +477,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const isArticleLink = value => /^https?:\\/\\/(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:[/?#][^\\s\\\\<>\"\\x60]*)?$/i.test(value);\n\nconst item = $input.first().json;\nconst media = [item.enclosure, item['media:content'], item.media?.content, item.mediaContent].flat();\nconst feedImages = media.map(value => {\n  const meta = value?.$ ?? value;\n  if (!meta || (meta.type && !/^image\\//i.test(meta.type)) || (meta.medium && meta.medium !== 'image')) return '';\n  return typeof meta === 'string' ? meta : meta.url;\n}).filter(Boolean);\n\nconst { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = item;\nif (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {\n  throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');\n}\nif (LLM_PROVIDER === 'free_fallback' && OPENROUTER_MODEL !== 'openrouter/free' &&\n    !/^[\\w.~\\-]+\\/[\\w.\\-]+:free$/.test(OPENROUTER_MODEL)) {\n  throw new Error('Set OPENROUTER_MODEL to openrouter/free or a provider/model:free ID');\n}\nif (!/^-?\\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_CHAT_ID in Config');\nif (!SHEET_ID || !/^[\\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');\nif (!/^https:\\/\\/[a-z0-9.-]+(?::\\d+)?(?:\\/[\\w.-]+)*\\/?$/i.test($input.first().json.WEBHOOK_BASE_URL ?? '')) {\n  throw new Error('Set WEBHOOK_BASE_URL in Config to the public address before /sprout/review');\n}\nconst url = String(link ?? '').trim().split('#')[0];\nif (!isArticleLink(url)) {\n  throw new Error('Use a public article link starting with https:// or http://');\n}\nreturn [{ json: { url, feedImages, started_at: new Date().toISOString() } }];"
+        "jsCode": "function isArticleLink(value) {\n  if (typeof value !== 'string' || /[\\s\\\\<>\"\\x00-\\x1f\\x60]/.test(value)) return false;\n  const path = value.match(/^https:\\/\\/www\\.grass\\.io(\\/[^?#]*)/i)?.[1];\n  if (!path?.startsWith('/learn/')) return false;\n  const parts = path.slice('/learn/'.length).replace(/\\/$/, '').split('/');\n  try {\n    return parts.every(part => {\n      const slug = decodeURIComponent(part);\n      return slug && slug !== '.' && slug !== '..' && !/[\\/\\\\%\\x00-\\x1f]/.test(slug);\n    });\n  } catch {\n    return false;\n  }\n}\n\nconst item = $input.first().json;\nconst media = [item.enclosure, item['media:content'], item.media?.content, item.mediaContent].flat();\nconst feedImages = media.map(value => {\n  const meta = value?.$ ?? value;\n  if (!meta || (meta.type && !/^image\\//i.test(meta.type)) || (meta.medium && meta.medium !== 'image')) return '';\n  return typeof meta === 'string' ? meta : meta.url;\n}).filter(Boolean);\n\nconst { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = item;\nconst url = String(link ?? '').trim().split('#')[0];\nif (!isArticleLink(url)) {\n  throw new Error('Only Grass blog links are supported. Paste an article link starting with https://www.grass.io/learn/');\n}\nif (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {\n  throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');\n}\nif (LLM_PROVIDER === 'free_fallback' && OPENROUTER_MODEL !== 'openrouter/free' &&\n    !/^[\\w.~\\-]+\\/[\\w.\\-]+:free$/.test(OPENROUTER_MODEL)) {\n  throw new Error('Set OPENROUTER_MODEL to openrouter/free or a provider/model:free ID');\n}\nif (!/^-?\\d+$/.test(TELEGRAM_CHAT_ID)) throw new Error('Set a numeric TELEGRAM_CHAT_ID in Config');\nif (!SHEET_ID || !/^[\\w-]+$/.test(SHEET_ID)) throw new Error('Set the spreadsheet ID in Config under SHEET_ID');\nif (!/^https:\\/\\/[a-z0-9.-]+(?::\\d+)?(?:\\/[\\w.-]+)*\\/?$/i.test($input.first().json.WEBHOOK_BASE_URL ?? '')) {\n  throw new Error('Set WEBHOOK_BASE_URL in Config to the public address before /sprout/review');\n}\n// Grass redirects article paths to the version with a final slash. Request it directly.\nconst path = url.split('?')[0];\nconst fetchUrl = path.endsWith('/') ? url : path + '/' + url.slice(path.length);\nreturn [{ json: { url, fetchUrl, feedImages, started_at: new Date().toISOString() } }];"
       }
     },
     {
@@ -489,9 +557,14 @@
       ],
       "parameters": {
         "method": "GET",
-        "url": "={{ $json.url }}",
+        "url": "={{ $json.fetchUrl }}",
         "options": {
           "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          },
           "response": {
             "response": {
               "responseFormat": "text",
@@ -622,7 +695,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "const isArticleLink = value => /^https?:\\/\\/(?:[a-z0-9-]+\\.)+[a-z]{2,}(?:[/?#][^\\s\\\\<>\"\\x60]*)?$/i.test(value);\n\nconst input = $('Start article').last(0, -1).json;\nconst page = $input.first().json;\nconst clean = s => String(s ?? '').replace(/\\s+/g, ' ').trim();\nconst title = clean(page.headline || page.ogTitle || page.pageTitle);\nconst body = clean(page.grassBody || page.articleBody || page.mainBody);\nif (!title || body.length < 80) throw new Error('Sprout could not read this article. Check the link and the page layout.');\nconst origin = input.url.match(/^https?:\\/\\/[^/?#]+/i)[0];\nlet canonical = clean(page.canonical).split('#')[0];\nif (/^\\/(?!\\/)/.test(canonical)) canonical = origin + canonical;\nconst url = isArticleLink(canonical) ? canonical : input.url;\n\n// The n8n sandbox may omit URL. Resolve relative image paths against the fetched page.\nfunction source(value) {\n  if (typeof value !== 'string') return '';\n  let path = value.trim().replaceAll('&amp;', '&');\n  if (!path || /[\\s\\\\<>\"\\x00-\\x1f]/.test(path) || /^[?#]/.test(path)) return '';\n  if (path.startsWith('//')) path = 'https:' + path;\n  if (!/^[a-z][\\w+.-]*:/i.test(path)) {\n    const base = input.url.split('?')[0];\n    path = path.startsWith('/') ? origin + path : (base === origin ? origin + '/' : base.slice(0, base.lastIndexOf('/') + 1)) + path;\n  }\n  const match = path.match(/^https:\\/\\/([a-z0-9.-]+\\.[a-z]{2,})(\\/[^#]*)?/i);\n  if (!match || match[0] !== path.split('#')[0] || /\\.(?:local|internal|localhost)$/i.test(match[1])) return '';\n  const [file, ...query] = (match[2] || '/').split('?');\n  const parts = [];\n  for (const part of file.split('/')) {\n    if (part === '..') parts.pop();\n    else if (part && part !== '.') parts.push(part);\n  }\n  return 'https://' + match[1] + '/' + parts.join('/') + (query.length ? '?' + query.join('?') : '');\n}\nconst image_url = [...(input.feedImages ?? []), page.ogImage, page.bodyImage, page.articleImage, page.mainImage]\n  .flat().map(source).find(Boolean) ?? '';\n\nconst published = clean(page.published || page.time || page.grassDate).replace(/^Published\\s+/i, '');\nreturn [{ json: {\n  started_at: input.started_at, image_url,\n  article: { url, title: title.slice(0, 350), published: published || null,\n    body: Array.from(body).slice(0, 12000).join('') }\n} }];"
+        "jsCode": "function isArticleLink(value) {\n  if (typeof value !== 'string' || /[\\s\\\\<>\"\\x00-\\x1f\\x60]/.test(value)) return false;\n  const path = value.match(/^https:\\/\\/www\\.grass\\.io(\\/[^?#]*)/i)?.[1];\n  if (!path?.startsWith('/learn/')) return false;\n  const parts = path.slice('/learn/'.length).replace(/\\/$/, '').split('/');\n  try {\n    return parts.every(part => {\n      const slug = decodeURIComponent(part);\n      return slug && slug !== '.' && slug !== '..' && !/[\\/\\\\%\\x00-\\x1f]/.test(slug);\n    });\n  } catch {\n    return false;\n  }\n}\n\nconst input = $('Start article').last(0, -1).json;\nconst page = $input.first().json;\nconst clean = s => String(s ?? '').replace(/\\s+/g, ' ').trim();\nconst title = clean(page.headline || page.ogTitle || page.pageTitle);\nconst body = clean(page.grassBody || page.articleBody || page.mainBody);\nif (!title || body.length < 80) throw new Error('Sprout could not read this article. Check the link and the page layout.');\nconst origin = input.url.match(/^https?:\\/\\/[^/?#]+/i)[0];\nlet canonical = clean(page.canonical).split('#')[0];\nif (/^\\/(?!\\/)/.test(canonical)) canonical = origin + canonical;\nconst url = isArticleLink(canonical) ? canonical : input.url;\n\n// The n8n sandbox may omit URL. Resolve relative image paths against the fetched page.\nfunction source(value) {\n  if (typeof value !== 'string') return '';\n  let path = value.trim().replaceAll('&amp;', '&');\n  if (!path || /[\\s\\\\<>\"\\x00-\\x1f]/.test(path) || /^[?#]/.test(path)) return '';\n  if (path.startsWith('//')) path = 'https:' + path;\n  if (!/^[a-z][\\w+.-]*:/i.test(path)) {\n    const base = input.url.split('?')[0];\n    path = path.startsWith('/') ? origin + path : (base === origin ? origin + '/' : base.slice(0, base.lastIndexOf('/') + 1)) + path;\n  }\n  const match = path.match(/^https:\\/\\/([a-z0-9.-]+\\.[a-z]{2,})(\\/[^#]*)?/i);\n  if (!match || match[0] !== path.split('#')[0] || /\\.(?:local|internal|localhost)$/i.test(match[1])) return '';\n  const [file, ...query] = (match[2] || '/').split('?');\n  const parts = [];\n  for (const part of file.split('/')) {\n    if (part === '..') parts.pop();\n    else if (part && part !== '.') parts.push(part);\n  }\n  return 'https://' + match[1] + '/' + parts.join('/') + (query.length ? '?' + query.join('?') : '');\n}\nconst image_url = [...(input.feedImages ?? []), page.ogImage, page.bodyImage, page.articleImage, page.mainImage]\n  .flat().map(source).find(Boolean) ?? '';\n\nconst published = clean(page.published || page.time || page.grassDate).replace(/^Published\\s+/i, '');\nreturn [{ json: {\n  started_at: input.started_at, image_url,\n  article: { url, title: title.slice(0, 350), published: published || null,\n    body: Array.from(body).slice(0, 12000).join('') }\n} }];"
       }
     },
     {
@@ -2947,7 +3020,25 @@
       "main": [
         [
           {
+            "node": "Grass blog link?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Grass blog link?": {
+      "main": [
+        [
+          {
             "node": "Reply got it",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply unsupported link",
             "type": "main",
             "index": 0
           }
@@ -2977,6 +3068,17 @@
       ]
     },
     "Grass Learn hourly": {
+      "main": [
+        [
+          {
+            "node": "Keep Grass articles",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Grass articles": {
       "main": [
         [
           {
