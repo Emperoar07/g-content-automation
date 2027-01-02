@@ -120,7 +120,8 @@ function main() {
     chatId: "={{ $('Telegram Trigger').first().json.message.chat.id }}",
     text: 'Got it, generating drafts…', additionalFields: { appendAttribution: false },
   });
-  path('Telegram Trigger', 'Extract first URL', 'Reply got it', 'Config');
+  js('Restore URL', -500, -220, "return [{ json: { link: $('Extract first URL').first().json.link } }];");
+  path('Telegram Trigger', 'Extract first URL', 'Reply got it', 'Restore URL', 'Config');
   connect('Grass Learn hourly', 'Config');
   connect('Alert settings request', 'Config');
   test('Only need chat ID?', 220, 0, "$('Alert settings request').isExecuted");

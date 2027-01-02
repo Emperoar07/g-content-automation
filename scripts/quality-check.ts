@@ -58,7 +58,7 @@ export function prepareDrafts(drafts: Drafts, url: string): Drafts {
   };
 }
 
-export function qualityCheck(drafts: Drafts, url: string) {
+export function qualityCheck(drafts: Drafts, url: string, isRewrite = false) {
   const issues: string[] = [];
   const { x_thread: thread, discord_announcement: discord, linkedin_post: linkedin } = drafts;
   const banned = ['revolutionary', 'game-changer', 'game changer', 'to the moon'];
@@ -83,7 +83,14 @@ export function qualityCheck(drafts: Drafts, url: string) {
   }
   if (!hasLink(linkedin)) issues.push('End the LinkedIn post with the labelled article link');
   const words = linkedin.match(/\S+/gu)?.length ?? 0;
-  if (words < 120 || words > 180) issues.push('LinkedIn needs 120 to 180 words. This post has ' + words);
+  if (words < 120 || words > 180) {
+    const problem = 'LinkedIn needs 120 to 180 words. This post has ' + words + '.';
+    if (isRewrite) throw new Error(problem + ' The rewrite still needs work. No drafts were sent for review.');
+    const change = words < 120
+      ? 'Expand the post with facts or examples from the article.'
+      : 'Shorten the post by cutting repetition and less important details.';
+    issues.push(problem + ' ' + change + ' Aim for 145 words including the label and link.');
+  }
   const summary = drafts.summary_for_reviewer;
   if ((summary.match(/[.!?]+(?=\s|$)/g)?.length ?? 0) !== 2 || !/[.!?]$/.test(summary.trim())) {
     issues.push('Reviewer summary needs two sentences');

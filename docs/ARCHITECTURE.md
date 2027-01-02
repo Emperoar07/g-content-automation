@@ -6,7 +6,7 @@ Sprout turns each article into posts for Discord, LinkedIn, Telegram and X. Gras
 
 Sprout checks the [Grass blog](https://www.grass.io/feed.xml) hourly. You can also paste an article link in n8n or message the bot in Telegram. Each article gets its own review. The next article can start as soon as the private link goes out.
 
-**Telegram Trigger** listens for new messages. **Extract first URL** takes the first public web link from the text. Without a link the run stops quietly. **Reply got it** replies in the original chat. Sprout waits for Telegram to confirm the reply before it reaches **Config**. If the reply fails, drafting stops. **Start article** reads the original link from **Extract first URL**. Only the reviewer’s chat receives the private review link.
+**Telegram Trigger** listens for new messages. **Extract first URL** takes the first public web link from the text. Without a link the run stops quietly. **Reply got it** replies in the original chat. If the reply fails, drafting stops. Once Telegram confirms the reply, **Restore URL** passes the original article link to **Config**. Only the reviewer’s chat receives the private review link.
 
 Sprout keeps up to 12,000 characters of article text. It checks the main article link against **Drafts** and **Run Log**. A saved draft or an earlier decision stops a repeat. A writing failure still allows another try.
 
@@ -47,7 +47,9 @@ The [writing checks](../scripts/quality-check.ts) count posts, characters and wo
 | --- | --- |
 | The first draft passes | Send it for review |
 | The first draft has issues | Ask for one rewrite using the article, the earlier drafts and the list of issues |
-| The rewrite still has issues | Show them on the review page so the reviewer can decide |
+| LinkedIn is under 120 words or over 180 | Ask for a rewrite that adds details from the article or cuts repetition. Count the label and link too. |
+| The rewrite is still outside the LinkedIn word limit | Stop before sending the review and report the word count |
+| The rewrite has other issues | Show them on the review page so the reviewer can decide |
 | No service can finish the draft or rewrite | Record `llm_failed` and send an alert without any drafts |
 
 A rewrite starts with the first service in the selected order. The field `llm_retries` counts only editorial rewrites. It is zero or one. Switching services does not use the rewrite.

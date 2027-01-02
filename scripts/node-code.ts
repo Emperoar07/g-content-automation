@@ -17,9 +17,7 @@ for (const [candidate] of message.text.matchAll(/\bhttps?:\/\/[^\s<>"“”]+/gi
 return [];`;
 
 export const start = articleLink + cover.find + String.raw`
-const { LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = item;
-// Read the extracted link even if Telegram has replaced the input with its send receipt.
-const link = $('Extract first URL').isExecuted ? $('Extract first URL').first().json.link : item.link;
+const { link, LLM_PROVIDER, OPENROUTER_MODEL, TELEGRAM_CHAT_ID, SHEET_ID } = item;
 if (!['free_fallback', 'openai', 'anthropic'].includes(LLM_PROVIDER)) {
   throw new Error('Set LLM_PROVIDER in Config to free_fallback, openai or anthropic');
 }
@@ -81,8 +79,8 @@ if (!['gemini', 'groq', 'openrouter', 'openai', 'anthropic'].includes(llm_provid
 const request = $('Draft input').last(0, -1).json;
 const result = $input.first().json;
 const drafts = prepareDrafts(result.output ?? result, request.article.url);
-const review = qualityCheck(drafts, request.article.url);
 const llm_retries = request.previous_drafts ? 1 : 0;
+const review = qualityCheck(drafts, request.article.url, llm_retries === 1);
 return [{ json: { drafts, ...review, llm_retries, llm_provider,
   quality_passed_first_try: llm_retries === 0 && review.passed } }];`;
 

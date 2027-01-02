@@ -82,7 +82,8 @@ it('requires a successful reply in the original Telegram chat before Config', ()
   });
   expect(route('Telegram Trigger')).toEqual(['Extract first URL']);
   expect(route('Extract first URL')).toEqual(['Reply got it']);
-  expect(route('Reply got it')).toEqual(['Config']);
+  expect(route('Reply got it')).toEqual(['Restore URL']);
+  expect(route('Restore URL')).toEqual(['Config']);
   expect(node('Reply got it')).not.toHaveProperty('onError');
   expect(node('Reply got it')).toMatchObject({
     type: 'n8n-nodes-base.telegram',
@@ -114,7 +115,9 @@ it.each([
   const message = { text, chat: { id: 42 } };
   const input = run('Extract first URL', { message })[0].json;
   const receipt = { ok: true, result: { text: 'Got it, generating drafts…' } };
-  const started = run('Start article', { ...receipt, ...config }, { 'Extract first URL': input })[0].json;
+  const restored = run('Restore URL', receipt, { 'Extract first URL': input })[0].json;
+  expect(restored).toEqual({ link: input.link });
+  const started = run('Start article', { ...restored, ...config })[0].json;
   expect(started.url).toBe(expected);
   const cleaned = run('Clean article', { headline: 'Article', articleBody: 'Text '.repeat(30) },
     { 'Start article': started })[0].json;
@@ -241,7 +244,22 @@ it('moves an inline Discord link without losing prose and keeps the LinkedIn end
   const result = run('Quality check', output, { 'Draft input': { article } })[0].json;
   expect(result.drafts.discord_announcement).toBe('Title\n• Read the study for details.\n• Check the figures.\n' + footer);
   expect(result.drafts.linkedin_post).toBe('See the study for the results.\n' + footer);
-  expect(result.issues).toContain('LinkedIn needs 120 to 180 words. This post has 11');
+  expect(result.issues).toContainEqual(expect.stringContaining('This post has 11. Expand'));
+});
+
+it.each([[119, 'Expand', 120], [181, 'Shorten', 180]] as const)(
+  'requires a rewrite for %i LinkedIn words before review', (count, instruction, limit) => {
+    const post = (words: number) => ({ ...drafts, linkedin_post: 'word '.repeat(words - 5).trim() + '\n' + footer });
+    const first = run('Quality check', post(count), { 'Draft input': { article } })[0].json;
+    expect(condition('Needs first repair?', first)).toBe(true);
+    const repair = run('Draft input', first, { 'Clean article': start })[0].json;
+    expect(repair.article).toEqual(article);
+    expect(repair.issues).toContainEqual(expect.stringContaining('This post has ' + count + '. ' + instruction));
+    const refs = { 'Draft input': repair };
+    expect(() => run('Quality check', post(count), refs)).toThrow(/No drafts were sent for review/);
+    const fixed = run('Quality check', post(limit), refs)[0].json;
+    expect(fixed.passed).toBe(true);
+    expect(condition('Needs first repair?', fixed)).toBe(false);
 });
 
 it('credits the final provider when a rewrite changes providers', () => {
@@ -370,13 +388,13 @@ function review(row = saved, body?: object, query = form) {
 }
 const render = (data: unknown, refs: Record<string, unknown> = {}) =>
   run('Show page', data, { Config: config, ...refs })[0].json;
-it('shows only the repository logo and the plain Sprout name in each header', () => {
+it('shows only the Sprout logo in each header', () => {
   const src = 'https://raw.githubusercontent.com/Emperoar07/sprout/main/assets/SproutStem.svg';
   const refs = { 'Decision row': { decision: 'rejected' } };
   for (const view of [review(), { view: 'dashboard' }, { view: 'denied' }, { view: 'result' }]) {
     const { html } = render(view, refs);
     expect(html.match(/<header>.*?<\/header>/gs)).toEqual([
-      '<header><img src="' + src + '" alt="" width="92" height="28"><span>Sprout</span></header>',
+      '<header><img src="' + src + '" alt="Sprout" width="92" height="28"></header>',
     ]);
     expect(html).toContain('<meta name="referrer" content="no-referrer">');
   }

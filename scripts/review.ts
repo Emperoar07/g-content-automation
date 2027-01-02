@@ -256,9 +256,9 @@ if (view === 'result') {
     (log.save_warning ? hint(log.save_warning) : reopen($('Check review').first().json.row));
 }
 const css = ${JSON.stringify(readFileSync('scripts/review.css', 'utf8').replaceAll('\r\n', '\n'))};
-const logo = '<img src="https://raw.githubusercontent.com/Emperoar07/sprout/main/assets/SproutStem.svg" alt="" width="92" height="28">';
+const logo = '<img src="https://raw.githubusercontent.com/Emperoar07/sprout/main/assets/SproutStem.svg" alt="Sprout" width="92" height="28">';
 const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">' +
   '<meta name="referrer" content="no-referrer"><title>Sprout</title><style>' + css + '</style></head>' +
-  '<body><main><header>' + logo + '<span>Sprout</span></header><h1>' + escape(title) + '</h1>' +
+  '<body><main><header>' + logo + '</header><h1>' + escape(title) + '</h1>' +
   body + '</main></body></html>';
 return [{ json: { html, status } }];`;
