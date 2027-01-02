@@ -5,7 +5,11 @@ export type Drafts = {
   summary_for_reviewer: string;
 };
 
-// Both functions run inside the exported Quality check node, including on rewrites.
+// The build embeds these functions in n8n so rewrites use the same ending.
+export function articleFooter(url: string) {
+  return 'Read the full article:\n' + url;
+}
+
 export function prepareDrafts(drafts: Drafts, url: string): Drafts {
   const blank = (text: unknown) => typeof text !== 'string' || !text.trim();
   const { x_thread, discord_announcement, linkedin_post } = drafts;
@@ -19,30 +23,37 @@ export function prepareDrafts(drafts: Drafts, url: string): Drafts {
   // Treat a link in brackets as a single link. Never interpret $ in the source URL
   // as a replacement instruction. Keep sentence punctuation outside inline links.
   const links = /(?:\bhttps?:\/\/|\/\/|\bwww\.)[^\s<>"“”]+|(?<![\w@.-])(?:[\w-]+\.)+[a-z]{2,}\b(?:[/?#][^\s<>"“”]*)?/gi;
-  function correct(text: string, discord = false) {
-    let found = false;
+  function correct(text: string, includeLink = true) {
     const plain = text.replace(/\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)/gi, '$1 $2')
       .replace(/<(https?:\/\/[^\s>]+)>/gi, '$1')
-      .replace(/\(((?:https?:\/\/|www\.)[^\s)]+)\)/gi, '$1');
+      .replace(/\(((?:https?:\/\/|www\.)[^\s)]+)\)/gi, '$1')
+      .replace(/\bread the full article[ \t]*:[ \t]*(?:\r?\n)?/gi, '');
     const end = plain.trimEnd().length;
+    let removedInlineLink = false;
     const copy = plain.replace(links, (match: string, offset: number) => {
-      found = true;
-      if (match === url || offset + match.length === end) return discord ? '' : url;
-      const punctuation = match.match(/[.,!?;:)\]’]+$/u)?.[0] ?? '';
-      return discord ? punctuation : url + punctuation;
+      if (offset + match.length === end) return '';
+      removedInlineLink = true;
+      if (match === url) return '';
+      return match.match(/[.,!?;:)\]’]+$/u)?.[0] ?? '';
     });
-    if (!discord || !found) return copy;
-    const body = copy.replace(/[ \t]+([.,!?;:])/g, '$1').replace(/[ \t]{2,}/g, ' ')
-      .split(/\r?\n/).map(line => line.trimEnd()).filter(Boolean).join('\n');
-    return body + '\n' + url;
+    // Leave paragraph breaks and spacing alone when the only link was at the end.
+    const cleaned = removedInlineLink
+      ? copy.replace(/[ \t]+([.,!?;:])/g, '$1').replace(/[ \t]{2,}/g, ' ').replace(/[ \t]+$/gm, '')
+      : copy;
+    const body = cleaned.trimEnd();
+    if (!includeLink) return body;
+    const gap = /\r?\n\r?\n/.test(cleaned.slice(body.length)) ? '\n\n' : '\n';
+    return (body ? body + gap : '') + articleFooter(url);
   }
 
   // Discord webhooks can notify everyone. Neutralize mentions before inserting the real link.
   const announcement = discord_announcement.replace(/@(?=everyone|here|[!&]?\d+>)/gi, '＠');
+  const posts = x_thread.map((post, index) => correct(post, index === x_thread.length - 1));
+  if (posts.some(blank)) throw new Error('The X thread contains a blank post after removing extra links.');
   return {
     ...drafts,
-    x_thread: x_thread.map(post => correct(post)),
-    discord_announcement: correct(announcement, true),
+    x_thread: posts,
+    discord_announcement: correct(announcement),
     linkedin_post: correct(linkedin_post),
   };
 }
@@ -52,23 +63,25 @@ export function qualityCheck(drafts: Drafts, url: string) {
   const { x_thread: thread, discord_announcement: discord, linkedin_post: linkedin } = drafts;
   const banned = ['revolutionary', 'game-changer', 'game changer', 'to the moon'];
   const length = (s: string) => Array.from(s).length;
-  const hasLink = (s: string) => !!url && s.split(/\s+/u).some(word =>
-    word === url || ['.', ',', '!', ')'].some(suffix => word === url + suffix));
+  const footer = articleFooter(url);
+  const [label] = footer.split('\n');
+  const hasLink = (s: string) => !!url && (s === footer || s.endsWith('\n' + footer)) &&
+    s.indexOf(label) === s.length - footer.length;
 
   if (thread.length < 5 || thread.length > 7) issues.push('X needs 5 to 7 posts');
   thread.forEach((post, i) => {
     if (!post.trim()) issues.push('X ' + (i + 1) + ' is empty');
     if (length(post) > 280) issues.push('X ' + (i + 1) + ' exceeds 280 characters');
   });
-  if (!hasLink(thread.at(-1) ?? '')) issues.push('Add the article link to the last X post');
-  if (!hasLink(discord)) issues.push('Add the article link to Discord');
+  if (!hasLink(thread.at(-1) ?? '')) issues.push('End the last X post with the labelled article link');
+  if (!hasLink(discord)) issues.push('End Discord with the labelled article link');
   if (length(discord) > 1500) issues.push('Discord exceeds 1,500 characters');
   const lines = discord.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
-  if (!lines[0] || /^[-*•]\s/.test(lines[0]) || lines.length < 4 || lines.length > 5 ||
-      lines.at(-1) !== url || !lines.slice(1, -1).every(line => /^[-*•]\s+\S/.test(line))) {
-    issues.push('Discord needs a title, 2 or 3 bullet points and the link on its own line');
+  if (!lines[0] || /^[-*•]\s/.test(lines[0]) || lines.length < 5 || lines.length > 6 ||
+      !lines.slice(1, -2).every(line => /^[-*•]\s+\S/.test(line))) {
+    issues.push('Discord needs a title, 2 or 3 bullet points, then the label and link');
   }
-  if (!hasLink(linkedin) || !linkedin.trimEnd().endsWith(url)) issues.push('End the LinkedIn post with the article link');
+  if (!hasLink(linkedin)) issues.push('End the LinkedIn post with the labelled article link');
   const words = linkedin.match(/\S+/gu)?.length ?? 0;
   if (words < 120 || words > 180) issues.push('LinkedIn needs 120 to 180 words. This post has ' + words);
   const summary = drafts.summary_for_reviewer;

@@ -39,7 +39,7 @@ Sprout records the service that wrote the final version in the `llm_provider` co
 
 ## Checking the writing
 
-Sprout stops before review if the X thread is empty or any X, Discord or LinkedIn post is blank. This also applies to a rewrite. Sprout replaces links in those posts with the original article address. It puts the Discord link on its own last line. Telegram uses the corrected announcement.
+Sprout stops before review if the X thread is empty or any X, Discord or LinkedIn post is blank. This also applies to a rewrite. Sprout ends Discord, Telegram, LinkedIn and the last X post with “Read the full article:” on its own line. The original article address goes on the next line. Both lines count toward the length limits. If Telegram needs a shorter message, Sprout shortens only the announcement.
 
 The [writing checks](../scripts/quality-check.ts) count posts, characters and words after the links are corrected. They look for missing links, unfinished text, hype, emoji and dashes. Sprout also makes Discord mentions harmless before showing the reviewer the draft. A person still needs to check facts and decide whether the writing sounds right.
 

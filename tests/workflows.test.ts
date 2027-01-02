@@ -9,6 +9,7 @@ const main: typeof workflows['blog-to-social'] = read('workflows/blog-to-social.
 const errors: typeof main = read('workflows/error-handler.json');
 const drafts: Drafts = read('samples/output-drafts.json');
 const url = drafts.linkedin_post.split('\n').at(-1)!;
+const footer = 'Read the full article:\n' + url;
 const article = { title: 'API [test] *example*', url, body: 'Public URL retrieval' };
 const start = { article, started_at: new Date(0).toISOString() };
 const node = (name: string) => [...main.nodes, ...errors.nodes].find(n => n.name === name)!;
@@ -165,6 +166,7 @@ it.each([
   expect(route(label, 1)).toEqual([fallback]);
   expect(node(provider + ' schema').parameters).toEqual(node('Gemini schema').parameters);
   const prompt = String(node(label).parameters.text);
+  expect(prompt).toContain('Read the full article:\n[article url]');
   expect(prompt).toContain("$('Draft input').last(0, -1).json");
   expect(prompt).not.toContain('$json');
   const refs = { 'Draft input': { article }, 'Clean article': start };
@@ -197,18 +199,22 @@ it('corrects every channel before checking, saving and preparing Telegram copy',
   const output = {
     ...drafts,
     x_thread: drafts.x_thread.map((post, i) => i === 0 ?
-      'Read http://wrong.example/a, then www.wrong.example/b' : post.replace(url, wrong)),
+      'Compare the results. http://wrong.example/a www.wrong.example/b' : post.replace(url, wrong)),
     discord_announcement: drafts.discord_announcement.replace('\n' + url, ' <' + wrong + '>'),
     linkedin_post: drafts.linkedin_post.replace(url, 'HTTPS://wrong.example/post.'),
   };
   const checked = run('Quality check', { output }, { 'Draft input': { article } })[0].json;
   expect(checked.passed).toBe(true);
-  expect(checked.drafts.x_thread[0]).toBe('Read ' + url + ', then ' + url);
+  expect(checked.drafts.x_thread[0]).toBe('Compare the results.');
   expect(checked.drafts.x_thread.slice(1)).toEqual(drafts.x_thread.slice(1));
   expect(checked.drafts.discord_announcement).toBe(drafts.discord_announcement);
   expect(checked.drafts.linkedin_post).toBe(drafts.linkedin_post);
   const row = save(checked);
   expect(row.telegram_post).toBe(drafts.discord_announcement);
+  for (const text of [row.discord_announcement, row.telegram_post, row.linkedin_post, JSON.parse(row.x_thread).at(-1)]) {
+    expect(text.endsWith('\n' + footer)).toBe(true);
+    expect(text.match(/Read the full article:/g)).toHaveLength(1);
+  }
   expect(JSON.stringify(row)).not.toMatch(/wrong\.example|invented\.example/);
 });
 
@@ -219,9 +225,10 @@ it('checks the length after a rewrite replaces a short link with the real articl
     x_thread: [...drafts.x_thread.slice(0, -1), 'a'.repeat(255) + ' https://x.co/a'],
     discord_announcement: 'Title\n• First www.wrong.example\n• Second https://bad.example',
   }, { 'Draft input': request })[0].json;
-  expect(result.drafts.x_thread.at(-1)).toBe('a'.repeat(255) + ' ' + replacement);
-  expect(result.drafts.linkedin_post.endsWith(replacement)).toBe(true);
-  expect(result.drafts.discord_announcement).toBe('Title\n• First\n• Second\n' + replacement);
+  const ending = '\nRead the full article:\n' + replacement;
+  expect(result.drafts.x_thread.at(-1)).toBe('a'.repeat(255) + ending);
+  expect(result.drafts.linkedin_post.endsWith(ending)).toBe(true);
+  expect(result.drafts.discord_announcement).toBe('Title\n• First\n• Second' + ending);
   expect(result.issues).toContain('X 6 exceeds 280 characters');
 });
 
@@ -229,12 +236,12 @@ it('moves an inline Discord link without losing prose and keeps the LinkedIn end
   const output = {
     ...drafts,
     discord_announcement: 'Title\n• Read [the study](https://example.org/report) for details.\n• Check the figures.',
-    linkedin_post: 'See (https://example.org/report) for the results.',
+    linkedin_post: 'See the study (https://example.org/report) for the results.',
   };
   const result = run('Quality check', output, { 'Draft input': { article } })[0].json;
-  expect(result.drafts.discord_announcement).toBe('Title\n• Read the study for details.\n• Check the figures.\n' + url);
-  expect(result.drafts.linkedin_post).toBe('See ' + url + ' for the results.');
-  expect(result.issues).toContain('End the LinkedIn post with the article link');
+  expect(result.drafts.discord_announcement).toBe('Title\n• Read the study for details.\n• Check the figures.\n' + footer);
+  expect(result.drafts.linkedin_post).toBe('See the study for the results.\n' + footer);
+  expect(result.issues).toContain('LinkedIn needs 120 to 180 words. This post has 11');
 });
 
 it('credits the final provider when a rewrite changes providers', () => {
@@ -304,7 +311,8 @@ it('sends all issues back once and preserves warnings on a second failure', () =
   const first = run('Quality check', invalid, { 'Draft input': input })[0].json;
   expect(condition('Needs first repair?', first)).toBe(true);
   const repair = run('Draft input', first, refs)[0].json;
-  expect(repair).toEqual({ article, previous_drafts: invalid, issues: first.issues });
+  expect(repair).toEqual({ article, previous_drafts: first.drafts, issues: first.issues });
+  expect(repair.previous_drafts.x_thread[0]).toBe('[link]\n' + footer);
   for (const copy of [invalid, drafts]) {
     const last = run('Quality check', { output: copy }, { 'Draft input': repair })[0].json;
     expect(last.quality_passed_first_try).toBe(false);
@@ -393,9 +401,10 @@ it('stores all copy before the private message and skips the saved article next 
   expect(packet(saved)).not.toContain(drafts.x_thread[0]);
   expect(packet(saved)).toContain('draft=' + saved.draft_id + '&amp;token=' + key);
   expect(packet({...saved, summary_for_reviewer: '<'.repeat(8000)}).length).toBeLessThan(4096);
-  const long = save({drafts: {...drafts, discord_announcement: 'word '.repeat(300) + url}, issues:[]});
+  const long = save({drafts: {...drafts, discord_announcement: 'word '.repeat(300) + '\n' + footer}, issues:[]});
   expect(long.telegram_post.length).toBeLessThan(1000);
-  expect(long.telegram_post.endsWith(url)).toBe(true);
+  expect(long.telegram_post.endsWith('\n' + footer)).toBe(true);
+  expect(long.telegram_post.match(/Read the full article:/g)).toHaveLength(1);
   expect(long.discord_announcement.length).toBeGreaterThan(1000);
 });
 it('serves an unticked form with an absolute action and a working approval button', () => {

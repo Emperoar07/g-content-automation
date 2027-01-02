@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { prepareDrafts, qualityCheck } from './quality-check.ts';
+import { articleFooter, prepareDrafts, qualityCheck } from './quality-check.ts';
 import * as cover from './cover.ts';
 import * as review from './review.ts';
 import * as code from './node-code.ts';
@@ -221,7 +221,7 @@ function main() {
   provider('Anthropic', 3180, 520, 'lmChatAnthropic', { model: locator('claude-sonnet-4-6'), options: {} });
   js('Drafting failed', 3800, 540, code.failed);
   connect('Drafting failed', 'Append Run Log');
-  const checks = [prepareDrafts, qualityCheck].map(fn => fn.toString().replace(/[ \t]+$/gm, ''));
+  const checks = [articleFooter, prepareDrafts, qualityCheck].map(fn => fn.toString().replace(/[ \t]+$/gm, ''));
   js('Quality check', 3800, 0, [...checks, code.check].join('\n'));
   test('Needs first repair?', 4020, 0, '!$json.passed && $json.llm_retries === 0');
   path('Quality check', 'Needs first repair?', 'Draft input');
@@ -230,7 +230,7 @@ function main() {
   add('Private key for draft', 'crypto', 4240, 0, {
     action: 'generate', encodingType: 'hex', stringLength: 64, dataPropertyName: 'review_token',
   });
-  js('Draft row', 4460, 0, review.saveDraft);
+  js('Draft row', 4460, 0, articleFooter.toString() + '\n' + review.saveDraft);
   sheet('Save draft', 'Drafts', 6000, 0);
   js('Review packet', 6220, 0, review.packet);
   send('Send review link', 6440, 0, 'HTML');

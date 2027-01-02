@@ -19,15 +19,16 @@ const { article, started_at, image_url = '' } = $('Clean article').last(0, -1).j
 const { drafts, issues, llm_retries, llm_provider, quality_passed_first_try } = $('Quality check').last(0, -1).json;
 const { review_token } = $input.first().json;
 if (!/^[a-f0-9]{64}$/.test(review_token)) throw new Error('Could not make a private review link');
-// Keep the same announcement where possible and reserve space for the source link.
+// Shorten the announcement only. Never cut the label or the article URL.
 const announcement = drafts.discord_announcement;
+const footer = articleFooter(article.url);
 let telegram_post = announcement;
-if (Array.from(announcement).length >= 1000 || !announcement.trimEnd().endsWith(article.url)) {
-  const space = 999 - Array.from(article.url).length - 2;
+if (Array.from(announcement).length >= 1000 || !announcement.endsWith('\n' + footer)) {
+  const space = 999 - Array.from(footer).length - 2;
   if (space < 1) throw new Error('The article link is too long for a Telegram post');
-  const copy = Array.from(announcement.replaceAll(article.url, '').trim());
+  const copy = Array.from(announcement.replaceAll(footer, '').replaceAll(article.url, '').trim());
   const short = copy.length > space ? copy.slice(0, space - 1).join('').trimEnd() + '…' : copy.join('');
-  telegram_post = short + '\n\n' + article.url;
+  telegram_post = short + '\n\n' + footer;
 }
 const row = {
   draft_id: 'd' + $execution.id + '_' + ($runIndex + 1), review_token, article_title: article.title,
